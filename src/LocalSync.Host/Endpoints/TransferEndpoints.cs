@@ -21,8 +21,8 @@ public static class TransferEndpoints
         group.MapPost("/session", CreateSessionAsync);
         group.MapPut("/session/{sessionId:guid}/chunk", UploadChunkAsync)
             .DisableAntiforgery();
-        group.MapGet("/transfers", GetTransfers);
-        group.MapGet("/transfers/{sessionId:guid}", GetTransfer);
+        group.MapGet("/transfers", GetTransfers).RequireLocalCaller();
+        group.MapGet("/transfers/{sessionId:guid}", GetTransfer).RequireLocalCaller();
 
         return routes;
     }
@@ -31,6 +31,7 @@ public static class TransferEndpoints
         CreateSessionRequest request,
         ITransferManager transfers,
         IAppPaths paths,
+        ReceivedFilePublisher publisher,
         CancellationToken ct)
     {
         // A peer-supplied name is validated before it is allowed near a path,
@@ -65,6 +66,16 @@ public static class TransferEndpoints
         // is applied only when the completed file is published.
         session.StagingPath = Path.Combine(paths.StagingDirectory, $"{session.Id:N}.part");
 
+        if (session.TotalSize == 0)
+        {
+            // An empty file has no chunks, so nothing else would complete it.
+            await File.WriteAllBytesAsync(session.StagingPath, [], ct).ConfigureAwait(false);
+            if (await AdvanceAsync(session, 0, transfers, publisher, ct).ConfigureAwait(false) is { } error)
+            {
+                return Results.Problem(error);
+            }
+        }
+
         return Results.Ok(new CreateSessionResponse
         {
             Id = session.Id.ToString(),
@@ -83,7 +94,7 @@ public static class TransferEndpoints
         CancellationToken ct)
     {
         var session = transfers.GetSession(sessionId);
-        if (session is null)
+        if (session is not { Direction: TransferDirection.Receive })
         {
             return Results.NotFound(new ErrorResponse { Error = "unknown_session" });
         }
@@ -115,6 +126,17 @@ public static class TransferEndpoints
             });
         }
 
+        // Progress is a high-water mark, so a chunk past it would count the
+        // unwritten gap as received and publish a file with a hole in it.
+        if (offset > session.TransferredSize)
+        {
+            return Results.Conflict(new ErrorResponse
+            {
+                Error = "chunk_out_of_order",
+                Message = $"Expected offset {session.TransferredSize} or lower, got {offset}.",
+            });
+        }
+
         if (string.IsNullOrEmpty(session.StagingPath))
         {
             return Results.Problem("Session has no staging path.");
@@ -122,13 +144,6 @@ public static class TransferEndpoints
 
         try
         {
-            using var handle = File.OpenHandle(
-                session.StagingPath,
-                FileMode.OpenOrCreate,
-                FileAccess.Write,
-                FileShare.ReadWrite,
-                FileOptions.Asynchronous);
-
             var buffer = new byte[length];
             var read = 0;
             while (read < length)
@@ -144,27 +159,26 @@ public static class TransferEndpoints
                 read += got;
             }
 
-            // Positional and stateless, so concurrent writers at distinct
-            // offsets need no lock. This is what makes parallel block upload
-            // possible in Phase 2b without reopening the file per chunk.
-            await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), offset, ct)
-                .ConfigureAwait(false);
-
-            await transfers.RecordProgressAsync(sessionId, offset + read, ct).ConfigureAwait(false);
-
-            if (session.State == TransferState.Completed)
+            // The handle must close before publishing: Windows refuses to move
+            // or hash a file that is still open for writing.
+            using (var handle = File.OpenHandle(
+                session.StagingPath,
+                FileMode.OpenOrCreate,
+                FileAccess.Write,
+                FileShare.ReadWrite,
+                FileOptions.Asynchronous))
             {
-                var published = await publisher.PublishAsync(session, ct).ConfigureAwait(false);
-                if (published.Ok)
-                {
-                    session.StagingPath = published.Path;
-                }
-                else
-                {
-                    await transfers.FailAsync(sessionId, published.Error ?? "Publish failed.", ct)
-                        .ConfigureAwait(false);
-                    return Results.Problem(published.Error ?? "Publish failed.");
-                }
+                // Positional and stateless, so concurrent writers at distinct
+                // offsets need no lock. This is what makes parallel block upload
+                // possible in Phase 2b without reopening the file per chunk.
+                await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), offset, ct)
+                    .ConfigureAwait(false);
+            }
+
+            if (await AdvanceAsync(session, offset + read, transfers, publisher, ct)
+                .ConfigureAwait(false) is { } error)
+            {
+                return Results.Problem(error);
             }
 
             return Results.Ok(new ChunkAcceptedResponse { TransferredSize = session.TransferredSize });
@@ -174,6 +188,34 @@ public static class TransferEndpoints
             await transfers.FailAsync(sessionId, ex.Message, ct).ConfigureAwait(false);
             return Results.Problem("Failed to write chunk.");
         }
+    }
+
+    /// <summary>Records progress and publishes the file once it is whole.</summary>
+    /// <returns>The reason publishing failed, or null.</returns>
+    private static async Task<string?> AdvanceAsync(
+        TransferSession session,
+        long endOffset,
+        ITransferManager transfers,
+        ReceivedFilePublisher publisher,
+        CancellationToken ct)
+    {
+        await transfers.RecordProgressAsync(session.Id, endOffset, ct).ConfigureAwait(false);
+
+        if (session.State != TransferState.Completed)
+        {
+            return null;
+        }
+
+        var published = await publisher.PublishAsync(session, ct).ConfigureAwait(false);
+        if (published.Ok)
+        {
+            session.StagingPath = published.Path;
+            return null;
+        }
+
+        var error = published.Error ?? "Publish failed.";
+        await transfers.FailAsync(session.Id, error, ct).ConfigureAwait(false);
+        return error;
     }
 
     private static IResult GetTransfers(ITransferManager transfers) =>

@@ -54,10 +54,21 @@ export class ApiError extends Error {
   }
 }
 
+/** The daemon's own explanation of a failure, when it sent one. */
+async function errorText(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { message?: string | null; detail?: string | null };
+    return body.message || body.detail || null;
+  } catch {
+    return null;
+  }
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, init);
   if (!response.ok) {
-    throw new ApiError(`${init?.method ?? 'GET'} ${path} failed`, response.status);
+    const reason = await errorText(response);
+    throw new ApiError(reason ?? `${init?.method ?? 'GET'} ${path} failed`, response.status);
   }
   return (await response.json()) as T;
 }
@@ -68,51 +79,23 @@ export const api = {
   info: () => json<DaemonInfo>('/info'),
 };
 
-export const CHUNK_SIZE = 1024 * 1024;
-
-export interface UploadHandlers {
-  onProgress?: (sent: number, total: number) => void;
-  signal?: AbortSignal;
-}
-
 /**
- * Uploads a file to the local daemon, which relays it to the peer.
+ * Sends a file to a peer through the local daemon.
  *
- * Chunks are addressed by absolute offset, so a retry re-sends the same range
- * rather than appending — the receiver treats redelivery as a no-op.
+ * The daemon relays the body to the peer and answers only once the peer has the
+ * whole file, so a resolved promise means delivered, not merely uploaded.
  */
-export async function uploadFile(
-  peerId: string,
-  file: File,
-  handlers: UploadHandlers = {},
-): Promise<void> {
-  const session = await json<{ id: string }>('/session', {
+export async function uploadFile(peerId: string, file: File, signal?: AbortSignal): Promise<void> {
+  const url = `${BASE}/peers/${encodeURIComponent(peerId)}/files?name=${encodeURIComponent(file.name)}`;
+  const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: file.name,
-      totalSize: file.size,
-      targetDeviceId: peerId,
-      lastModified: new Date(file.lastModified).toISOString(),
-    }),
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+    ...(signal ? { signal } : {}),
   });
 
-  let offset = 0;
-  while (offset < file.size) {
-    const end = Math.min(offset + CHUNK_SIZE, file.size);
-    const response = await fetch(`${BASE}/session/${session.id}/chunk?offset=${offset}`, {
-      method: 'PUT',
-      body: file.slice(offset, end),
-      ...(handlers.signal ? { signal: handlers.signal } : {}),
-    });
-
-    // Checking response.ok is what turns a silent server-side rejection into a
-    // visible failure; the previous uploader ignored the status entirely.
-    if (!response.ok) {
-      throw new ApiError(`Chunk at offset ${offset} rejected`, response.status);
-    }
-
-    offset = end;
-    handlers.onProgress?.(offset, file.size);
+  if (!response.ok) {
+    const reason = await errorText(response);
+    throw new ApiError(reason ?? `Sending ${file.name} failed`, response.status);
   }
 }

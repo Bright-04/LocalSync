@@ -234,6 +234,11 @@ public sealed class MulticastResponder : IAsyncDisposable
 
     private async Task SendAnnouncementAsync(bool announce, CancellationToken ct)
     {
+        if (!_options.Announce)
+        {
+            return;
+        }
+
         var payload = AnnouncementCodec.Encode(BuildAnnouncement(announce));
 
         foreach (var socket in _sendSockets)
@@ -347,7 +352,7 @@ public sealed class MulticastResponder : IAsyncDisposable
         // Reply directly so the sender learns about us without waiting for our
         // next interval. Only to announcements, never to replies: two peers
         // answering each other's answers never stops.
-        if (announcement is { Announce: true })
+        if (_options.Announce && announcement is { Announce: true })
         {
             _ = RespondAsync(new IPEndPoint(sender.Address, _options.MulticastPort));
         }

@@ -8,7 +8,7 @@
     Core references NOTHING outside the BCL. No PackageReference, no
     ProjectReference, and never Microsoft.AspNetCore.*. That constraint is what
     keeps this assembly consumable by the MAUI head, and it is enforced by a
-    NetArchTest assertion rather than by this comment.
+    test (Architecture/ProjectReferenceTests) rather than by this comment.
   -->
 
 </Project>

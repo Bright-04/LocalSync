@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using LocalSync.Core.Interfaces;
+using LocalSync.Core.Models;
 using LocalSync.Core.Security;
 using LocalSync.Infrastructure.Logging;
 using LocalSync.Protocol;
@@ -26,19 +27,23 @@ public sealed class HttpTransferTransport : IOutboundTransferService
 
     private readonly HttpClient _httpClient;
     private readonly IPeerRegistry _registry;
+    private readonly ITransferManager _transfers;
     private readonly ILogger<HttpTransferTransport> _logger;
 
     public HttpTransferTransport(
         HttpClient httpClient,
         IPeerRegistry registry,
+        ITransferManager transfers,
         ILogger<HttpTransferTransport> logger)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(transfers);
         ArgumentNullException.ThrowIfNull(logger);
 
         _httpClient = httpClient;
         _registry = registry;
+        _transfers = transfers;
         _logger = logger;
     }
 
@@ -56,17 +61,97 @@ public sealed class HttpTransferTransport : IOutboundTransferService
             return new SendResult(SendOutcome.Failed, $"File not found: {filePath}");
         }
 
-        var baseUrl = $"http://{peer.Address}:{peer.Port}";
-        var sha256 = await ComputeSha256Async(filePath, ct).ConfigureAwait(false);
+        try
+        {
+            var request = new CreateSessionRequest
+            {
+                FileName = file.Name,
+                TotalSize = file.Length,
+                TargetDeviceId = target.ToString(),
+                LastModified = file.LastWriteTimeUtc,
+                Sha256 = await ComputeSha256Async(filePath, ct).ConfigureAwait(false),
+            };
+
+            var stream = new FileStream(
+                filePath, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
+            await using var scope = stream.ConfigureAwait(false);
+
+            return await SendTrackedAsync(peer, request, stream, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new SendResult(SendOutcome.Failed, ex.Message);
+        }
+    }
+
+    public async Task<SendResult> SendStreamAsync(
+        DeviceId target, string fileName, long length, Stream content, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        var peer = _registry.Find(target);
+        if (peer is null)
+        {
+            return new SendResult(SendOutcome.PeerUnknown, $"No peer with id {target}");
+        }
 
         var request = new CreateSessionRequest
         {
-            FileName = file.Name,
-            TotalSize = file.Length,
+            FileName = fileName,
+            TotalSize = length,
             TargetDeviceId = target.ToString(),
-            LastModified = file.LastWriteTimeUtc,
-            Sha256 = sha256,
         };
+
+        return await SendTrackedAsync(peer, request, content, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends while mirroring progress into the local transfer list.</summary>
+    private async Task<SendResult> SendTrackedAsync(
+        Peer peer, CreateSessionRequest request, Stream content, CancellationToken ct)
+    {
+        var tracked = await _transfers.CreateSessionAsync(
+            new CreateSessionOptions(
+                request.FileName,
+                request.TotalSize,
+                TransferDirection.Send,
+                peer.Id.ToString(),
+                request.Sha256),
+            ct).ConfigureAwait(false);
+
+        SendResult result;
+        try
+        {
+            result = await SendCoreAsync(peer, request, content, tracked.Id, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await _transfers.TransitionAsync(tracked.Id, TransferState.Cancelled, CancellationToken.None)
+                .ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            // OperationCanceledException without our token is an HttpClient timeout.
+            result = new SendResult(SendOutcome.Failed, ex.Message);
+        }
+
+        if (!result.Succeeded)
+        {
+            await _transfers.FailAsync(tracked.Id, result.Detail ?? "Send failed.", CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        else if (!tracked.IsTerminal)
+        {
+            await _transfers.RecordProgressAsync(tracked.Id, tracked.TotalSize, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private async Task<SendResult> SendCoreAsync(
+        Peer peer, CreateSessionRequest request, Stream content, Guid trackedId, CancellationToken ct)
+    {
+        var baseUrl = $"http://{peer.Address}:{peer.Port}";
 
         using var sessionResponse = await _httpClient.PostAsJsonAsync(
                 $"{baseUrl}/api/localsync/v1/session",
@@ -102,10 +187,15 @@ public sealed class HttpTransferTransport : IOutboundTransferService
             return new SendResult(SendOutcome.Failed, "Peer returned an unusable session");
         }
 
-        var sent = await UploadChunksAsync(baseUrl, session.Id, filePath, file.Length, ct)
-            .ConfigureAwait(false);
+        var sent = await UploadChunksAsync(
+            baseUrl, session.Id, content, request.TotalSize, trackedId, ct).ConfigureAwait(false);
 
-        _logger.FileSent(file.Name, sent, peer.Alias);
+        if (sent != request.TotalSize)
+        {
+            return new SendResult(SendOutcome.Failed, $"Source ended after {sent} of {request.TotalSize} bytes");
+        }
+
+        _logger.FileSent(request.FileName, sent, peer.Alias);
 
         return new SendResult(SendOutcome.Completed, BytesSent: sent);
     }
@@ -113,40 +203,38 @@ public sealed class HttpTransferTransport : IOutboundTransferService
     private async Task<long> UploadChunksAsync(
         string baseUrl,
         string sessionId,
-        string filePath,
+        Stream source,
         long totalLength,
+        Guid trackedId,
         CancellationToken ct)
     {
         var buffer = new byte[ChunkSize];
         long offset = 0;
 
-        var stream = new FileStream(
-            filePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            ChunkSize,
-            useAsync: true);
-        await using var scope = stream.ConfigureAwait(false);
-
         while (offset < totalLength)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(0, ChunkSize), ct).ConfigureAwait(false);
+            // Fill the chunk: a network source returns short reads, and one
+            // request per short read would be far slower.
+            var wanted = (int)Math.Min(ChunkSize, totalLength - offset);
+            var read = await source
+                .ReadAtLeastAsync(buffer.AsMemory(0, wanted), wanted, throwOnEndOfStream: false, ct)
+                .ConfigureAwait(false);
             if (read == 0)
             {
                 break;
             }
 
-            using var content = new ByteArrayContent(buffer, 0, read);
+            using var chunk = new ByteArrayContent(buffer, 0, read);
             using var response = await _httpClient
                 .PutAsync(
                     $"{baseUrl}/api/localsync/v1/session/{sessionId}/chunk?offset={offset}",
-                    content,
+                    chunk,
                     ct)
                 .ConfigureAwait(false);
 
             response.EnsureSuccessStatusCode();
             offset += read;
+            await _transfers.RecordProgressAsync(trackedId, offset, ct).ConfigureAwait(false);
         }
 
         return offset;

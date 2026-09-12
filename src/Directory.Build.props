@@ -12,7 +12,7 @@
     compatibility from rotting as the codebase grows.
 
     Projects may opt out, but every opt-out carries a comment saying why and
-    when it goes away. See src/LocalSync.Api/LocalSync.Api.csproj.
+    when it goes away. None currently do.
   -->
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>

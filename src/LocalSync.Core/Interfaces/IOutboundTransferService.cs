@@ -20,4 +20,8 @@ public sealed record SendResult(SendOutcome Outcome, string? Detail = null, long
 public interface IOutboundTransferService
 {
     Task<SendResult> SendFileAsync(DeviceId target, string filePath, CancellationToken ct = default);
+
+    /// <summary>Relays <paramref name="content"/> without holding it in memory or on disk.</summary>
+    Task<SendResult> SendStreamAsync(
+        DeviceId target, string fileName, long length, Stream content, CancellationToken ct = default);
 }

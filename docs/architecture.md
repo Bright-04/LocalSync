@@ -4,27 +4,21 @@
 
 ```
 Core          →  (nothing but the BCL)
-Infrastructure→  Core
-Api           →  Core, Infrastructure
-```
-
-Target state, as projects land:
-
-```
-Core          →  (nothing but the BCL)
 Protocol      →  Core
 Infrastructure→  Core, Protocol
 Host          →  Core, Protocol, Infrastructure  + FrameworkReference AspNetCore
-WebUi         →  (nothing)
+WebUi         →  (no project)                    + FrameworkReference AspNetCore
 Cli           →  Host, WebUi
-Mobile        →  Core, Protocol, Infrastructure
 ```
+
+Planned: `Mobile → Core, Protocol, Infrastructure`.
 
 ## Dependency rules
 
-These are rules, not preferences. Each one is (or will be) enforced by a
-`NetArchTest` assertion in `tests/LocalSync.Core.Tests`, because a rule written
-only in a markdown file demonstrably does not hold.
+These are rules, not preferences. The assembly references of `Core`,
+`Infrastructure` and `Host` (rules 1, 2 and 4) are checked by reflection in
+`tests/LocalSync.Core.Tests`, because a rule written only in a markdown file
+demonstrably does not hold. Rules 3 and 5 are not enforced yet.
 
 1. **`Core` references nothing outside the base class library.** No
    `PackageReference`, no `ProjectReference`, and never `Microsoft.AspNetCore.*`.
@@ -56,11 +50,21 @@ constraint propagates further than it first appears:
 `TreatWarningsAsErrors`, IL2xxx/IL3xxx diagnostics surface at `dotnet build` on
 a developer machine rather than at `dotnet publish` in a release job weeks
 later. Opt-outs are permitted but must carry a comment saying why and when they
-go away — see `src/LocalSync.Api/LocalSync.Api.csproj`.
+go away. There are currently none.
 
 ## Listeners
 
-The daemon exposes four distinct surfaces. Two TLS configurations are required
+Today the daemon has one plain-HTTP listener on `53318` and a local control
+channel for the CLI (a Unix domain socket, or a named pipe on Windows).
+
+- The HTTP listener binds to loopback by default. `localsync daemon --lan` binds
+  it to every interface so other devices can deliver files.
+- There is no pairing or TLS yet, so with `--lan` anyone on the network can drop
+  files into the receive folder.
+- Management endpoints accept local callers only, with or without `--lan`.
+- Discovery advertises `53317` for LocalSend, but nothing serves HTTP there yet.
+
+The target is four distinct surfaces. Two TLS configurations are required
 rather than merely convenient: compat peers cannot present a client
 certificate, so `ClientCertificateRequired` must differ per listener.
 
@@ -76,7 +80,10 @@ certificate*, never by a request header, which would be spoofable.
 
 ## Trust model
 
-Device identity is an ECDSA P-256 key pair generated on first run.
+This section is the target design. Today the device ID is 32 random bytes,
+persisted on first run, and nothing verifies it.
+
+Device identity will be an ECDSA P-256 key pair generated on first run.
 `DeviceId = SHA-256(SubjectPublicKeyInfo)`.
 
 The **SPKI** is pinned, not the certificate. Pinning a certificate hash — as
@@ -94,4 +101,3 @@ explicit re-pairing, never a silent trust-on-first-use update.
 ## Further reading
 
 - [`adr/`](adr/) — numbered decision records
-- [`protocol/`](protocol/) — the native wire protocol and LocalSend compat notes

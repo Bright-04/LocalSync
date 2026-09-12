@@ -10,7 +10,7 @@ public static class EventEndpoints
 {
     public static IEndpointRouteBuilder MapEventEndpoints(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/api/localsync/v1/events", StreamAsync);
+        routes.MapGet("/api/localsync/v1/events", StreamAsync).RequireLocalCaller();
         return routes;
     }
 

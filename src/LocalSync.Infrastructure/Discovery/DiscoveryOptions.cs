@@ -30,6 +30,9 @@ public sealed class DiscoveryOptions
 
     public string? DeviceModel { get; set; }
 
+    /// <summary>When false, listen for peers but never advertise this device.</summary>
+    public bool Announce { get; set; } = true;
+
     public TimeSpan AnnounceInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     public TimeSpan PeerTtl { get; set; } = TimeSpan.FromSeconds(15);

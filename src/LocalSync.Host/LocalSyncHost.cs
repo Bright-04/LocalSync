@@ -28,7 +28,7 @@ public sealed class DaemonOptions
     public string? ReceiveDirectory { get; set; }
 
     /// <summary>Bind to loopback only. The default until pairing exists.</summary>
-    public bool LoopbackOnly { get; set; }
+    public bool LoopbackOnly { get; set; } = true;
 
     /// <summary>
     /// Path of the Unix domain socket or named pipe carrying the CLI's
@@ -203,6 +203,8 @@ public static class LocalSyncHost
             MulticastPort = options.DiscoveryPort,
             CompatPort = options.DiscoveryPort,
             NativePort = options.HttpPort,
+            // Peers cannot connect to a loopback listener, so do not invite them.
+            Announce = !options.LoopbackOnly,
             Alias = sp.GetRequiredService<DaemonIdentity>().Alias,
         });
 

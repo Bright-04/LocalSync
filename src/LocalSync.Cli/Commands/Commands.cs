@@ -31,9 +31,9 @@ internal static class DaemonCommand
         };
         var alias = new Option<string?>("--alias") { Description = "Name shown to other devices" };
         var receiveDir = new Option<string?>("--receive-dir") { Description = "Where received files are written" };
-        var loopback = new Option<bool>("--loopback-only")
+        var lan = new Option<bool>("--lan")
         {
-            Description = "Bind HTTP to localhost only",
+            Description = "Accept files from any device on the network (no pairing yet)",
         };
         var socket = new Option<string?>("--control-socket")
         {
@@ -43,7 +43,7 @@ internal static class DaemonCommand
 
         var command = new Command("daemon", "Run the LocalSync daemon")
         {
-            port, discoveryPort, alias, receiveDir, loopback, socket,
+            port, discoveryPort, alias, receiveDir, lan, socket,
         };
 
         command.SetAction(async (result, ct) =>
@@ -55,7 +55,7 @@ internal static class DaemonCommand
                     DiscoveryPort = result.GetValue(discoveryPort),
                     Alias = result.GetValue(alias),
                     ReceiveDirectory = result.GetValue(receiveDir),
-                    LoopbackOnly = result.GetValue(loopback),
+                    LoopbackOnly = !result.GetValue(lan),
                     ControlSocketPath = result.GetValue(socket),
                     MapAdditionalEndpoints = adapter => adapter.Routes.MapWebUi(),
                 },
