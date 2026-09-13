@@ -1,6 +1,6 @@
 # 0001 — Restructure from prototype
 
-- **Status:** Accepted
+- **Status:** Superseded by [0002](0002-serverless-web-rewrite.md)
 - **Date:** 2026-09-08
 
 ## Context

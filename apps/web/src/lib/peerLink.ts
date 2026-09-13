@@ -1,0 +1,195 @@
+import { type Channel, type Payload, TransferError } from '@localsync/protocol';
+
+/**
+ * STUN only reveals a device's own public address, which helps on networks
+ * that block local name lookup. There is no TURN relay, so file data never
+ * passes through a server.
+ */
+const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+
+const CONNECT_TIMEOUT_MS = 15_000;
+const DISCONNECT_GRACE_MS = 6_000;
+const BUFFER_HIGH = 4 * 1024 * 1024;
+const BUFFER_LOW = 1024 * 1024;
+const FILE_CHANNEL = 'file';
+
+export type LinkSignal =
+  | { link: string; kind: 'offer' | 'answer'; sdp: string }
+  | { link: string; kind: 'candidate'; candidate: RTCIceCandidateInit }
+  | { link: string; kind: 'dead' };
+
+export interface LinkHandlers {
+  send: (signal: LinkSignal) => void;
+  onConnected: () => void;
+  /** Called at most once. The link is closed and must be replaced. */
+  onDead: (reason: 'timeout' | 'lost') => void;
+  onFileChannel: (channel: Channel) => void;
+}
+
+/**
+ * One WebRTC connection attempt to one peer.
+ *
+ * A link is never repaired. When it dies, the initiator makes a new one with a
+ * new id, and signals that carry an old id are ignored.
+ */
+export class PeerLink {
+  connected = false;
+  readonly #pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  readonly #handlers: LinkHandlers;
+  #candidates: RTCIceCandidateInit[] | null = [];
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #closed = false;
+
+  constructor(
+    readonly id: string,
+    initiator: boolean,
+    handlers: LinkHandlers,
+  ) {
+    this.#handlers = handlers;
+    const pc = this.#pc;
+    this.#timer = setTimeout(() => this.#die('timeout'), CONNECT_TIMEOUT_MS);
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) handlers.send({ link: id, kind: 'candidate', candidate: candidate.toJSON() });
+    };
+    pc.onconnectionstatechange = () => this.#onState();
+    pc.ondatachannel = ({ channel }) => {
+      if (channel.label === FILE_CHANNEL) handlers.onFileChannel(rtcChannel(channel));
+    };
+
+    if (initiator) {
+      // Creating any channel puts the data section in the offer. Later file
+      // channels then need no further negotiation.
+      pc.createDataChannel('link');
+      void this.#guard(async () => {
+        await pc.setLocalDescription();
+        this.#sendDescription('offer');
+      });
+    }
+  }
+
+  async handle(signal: LinkSignal): Promise<void> {
+    await this.#guard(async () => {
+      if (signal.kind === 'candidate') {
+        if (this.#candidates) this.#candidates.push(signal.candidate);
+        else await this.#pc.addIceCandidate(signal.candidate);
+      } else if (signal.kind === 'offer' || signal.kind === 'answer') {
+        await this.#pc.setRemoteDescription({ type: signal.kind, sdp: signal.sdp });
+        const queued = this.#candidates ?? [];
+        this.#candidates = null;
+        if (signal.kind === 'offer') {
+          await this.#pc.setLocalDescription();
+          this.#sendDescription('answer');
+        }
+        for (const candidate of queued) await this.#pc.addIceCandidate(candidate);
+      } else if (signal.kind === 'dead') {
+        this.#die('lost');
+      }
+    });
+  }
+
+  async openFileChannel(): Promise<Channel> {
+    if (this.#closed || !this.connected) throw lost();
+    const dc = this.#pc.createDataChannel(FILE_CHANNEL);
+    if (dc.readyState !== 'open') {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(lost()), CONNECT_TIMEOUT_MS);
+        const settle = (action: () => void) => () => {
+          clearTimeout(timer);
+          action();
+        };
+        dc.addEventListener('open', settle(resolve), { once: true });
+        dc.addEventListener(
+          'close',
+          settle(() => reject(lost())),
+          { once: true },
+        );
+      });
+    }
+    return rtcChannel(dc);
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.connected = false;
+    clearTimeout(this.#timer);
+    this.#pc.close();
+  }
+
+  #onState(): void {
+    if (this.#closed) return;
+    const state = this.#pc.connectionState;
+    if (state === 'connected') {
+      clearTimeout(this.#timer);
+      if (!this.connected) {
+        this.connected = true;
+        this.#handlers.onConnected();
+      }
+    } else if (state === 'disconnected') {
+      // Often recovers by itself, for example when a phone changes channel.
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => this.#die('lost'), DISCONNECT_GRACE_MS);
+    } else if (state === 'failed' || state === 'closed') {
+      this.#die(this.connected ? 'lost' : 'timeout');
+    }
+  }
+
+  #sendDescription(kind: 'offer' | 'answer'): void {
+    const sdp = this.#pc.localDescription?.sdp;
+    if (sdp && !this.#closed) this.#handlers.send({ link: this.id, kind, sdp });
+  }
+
+  #die(reason: 'timeout' | 'lost'): void {
+    if (this.#closed) return;
+    this.close();
+    this.#handlers.onDead(reason);
+  }
+
+  async #guard(work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      if (this.#closed) return;
+      console.warn('Connection setup failed', error);
+      this.#die('lost');
+    }
+  }
+}
+
+function rtcChannel(dc: RTCDataChannel): Channel {
+  dc.binaryType = 'arraybuffer';
+  dc.bufferedAmountLowThreshold = BUFFER_LOW;
+
+  const channel: Channel = {
+    onmessage: null,
+    onclose: null,
+    send(data) {
+      if (dc.readyState !== 'open') throw lost();
+      // Two calls because the DOM overloads do not accept a union.
+      if (typeof data === 'string') dc.send(data);
+      else dc.send(data);
+    },
+    drained() {
+      if (dc.readyState !== 'open') return Promise.reject(lost());
+      if (dc.bufferedAmount <= BUFFER_HIGH) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const done = () => {
+          dc.removeEventListener('bufferedamountlow', done);
+          dc.removeEventListener('close', done);
+          if (dc.readyState === 'open') resolve();
+          else reject(lost());
+        };
+        dc.addEventListener('bufferedamountlow', done);
+        dc.addEventListener('close', done);
+      });
+    },
+    close: () => dc.close(),
+  };
+  dc.onmessage = (event: MessageEvent<Payload>) => channel.onmessage?.(event.data);
+  dc.onclose = () => channel.onclose?.();
+  return channel;
+}
+
+function lost(): TransferError {
+  return new TransferError('closed', 'The connection was lost.');
+}
