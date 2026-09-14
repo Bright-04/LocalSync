@@ -1,13 +1,12 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "localsync",
+  // Must differ from the Pages project, or its binding would call itself.
+  "name": "localsync-rooms",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "assets": {
-    "directory": "../web/dist",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
+  // Reached only through the Pages site in apps/web, so it needs no address.
+  "workers_dev": false,
+  "preview_urls": false,
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },

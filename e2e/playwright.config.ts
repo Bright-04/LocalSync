@@ -15,12 +15,23 @@ export default defineConfig({
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'firefox', use: { browserName: 'firefox' }, testIgnore: 'room.spec.ts' },
   ],
-  webServer: {
-    // The real Worker with the built site, so response headers are tested too.
-    command: `npm run build && npx wrangler dev --port ${PORT} --cwd apps/worker`,
-    cwd: '..',
-    url: `http://localhost:${PORT}`,
-    timeout: 60_000,
-    reuseExistingServer: false,
-  },
+  // The same two parts as in production, so routing and headers are tested too.
+  webServer: [
+    {
+      command: `npx wrangler dev --port ${PORT + 1}`,
+      cwd: '../apps/worker',
+      port: PORT + 1,
+      timeout: 60_000,
+      reuseExistingServer: false,
+    },
+    {
+      command: `npm run build && npx wrangler pages dev --port ${PORT}`,
+      cwd: '../apps/web',
+      url: `http://localhost:${PORT}`,
+      timeout: 60_000,
+      reuseExistingServer: false,
+    },
+  ],
+  // Fail fast when the two parts cannot talk to each other.
+  maxFailures: process.env.CI ? 0 : 3,
 });

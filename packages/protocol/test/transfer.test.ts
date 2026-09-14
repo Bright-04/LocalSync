@@ -22,12 +22,12 @@ type Tamper = (
 
 /** Two ends of an in-memory channel that delivers asynchronously and copies data. */
 function channelPair(tamper: Tamper = (data) => data): [Channel, Channel] {
-  let open = true;
+  const closed = new Set<Channel>();
   const make = (peer: () => Channel, change: Tamper, count = 0): Channel => ({
     onmessage: null,
     onclose: null,
     send(data) {
-      if (!open) throw new TransferError('closed', 'The connection was lost.');
+      if (closed.has(this)) throw new TransferError('closed', 'The connection was lost.');
       const out = change(data, count++);
       if (out === 'drop-connection') {
         this.close();
@@ -38,14 +38,16 @@ function channelPair(tamper: Tamper = (data) => data): [Channel, Channel] {
     },
     async drained() {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!open) throw new TransferError('closed', 'The connection was lost.');
+      if (closed.has(this)) throw new TransferError('closed', 'The connection was lost.');
     },
     close() {
-      if (!open) return;
-      open = false;
+      if (closed.has(this)) return;
+      closed.add(this);
+      // As in a browser, the other end learns this after earlier messages.
       setTimeout(() => {
-        a.onclose?.();
-        b.onclose?.();
+        closed.add(peer());
+        this.onclose?.();
+        peer().onclose?.();
       }, 0);
     },
   });
@@ -219,7 +221,9 @@ describe('transfer', () => {
     await readOffer(inbox);
     inbox.maxBytes = Number.POSITIVE_INFINITY;
     b.send(encode({ type: 'accept', fromBlock: 0 }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect.poll(() => headers, { timeout: 4000 }).toBe(WINDOW_BLOCKS);
+    // Nothing is acknowledged, so waiting longer must not release more.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(headers).toBe(WINDOW_BLOCKS);
     abort.abort();
     await sending;

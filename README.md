@@ -1,5 +1,7 @@
 # LocalSync
 
+**https://localsync.pages.dev**
+
 Send files straight between nearby devices from a web page. Create a room, scan
 the QR code with the other device, and send. Nothing to install, no account.
 
@@ -43,8 +45,6 @@ npm run dev:worker   # rooms and signaling, http://localhost:8787
 npm run dev:web      # the page with hot reload, http://localhost:5173
 ```
 
-`dev:worker` serves the last built page, so run `npm run build` once first.
-
 ```bash
 npm run lint
 npm run typecheck
@@ -60,14 +60,14 @@ with a phone, deploy.
 
 ```bash
 npx wrangler login
-npm run deploy
+npm run deploy       # room Worker first, then the page
 ```
 
 ## Layout
 
 ```
 packages/protocol/   transfer protocol and message formats, no browser needed
-apps/web/            React page, WebRTC, storage
+apps/web/            React page, WebRTC, storage (Cloudflare Pages)
 apps/worker/         Cloudflare Worker and room Durable Object
 e2e/                 browser tests
 docs/                architecture and decisions

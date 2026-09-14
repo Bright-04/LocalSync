@@ -1,9 +1,13 @@
 # Architecture
 
 ```
-browser A ── WebSocket ──► Worker ► Room (Durable Object) ◄── WebSocket ── browser B
-    └──────────────── WebRTC data channels, file data only ────────────────────┘
+browser A ── WebSocket ──► Pages ► Worker ► Room (Durable Object) ◄── ... ── browser B
+    └───────────────── WebRTC data channels, file data only ─────────────────────┘
 ```
+
+The page is on Cloudflare Pages, which gives it the free `localsync.pages.dev`
+address. Pages cannot define Durable Objects, so rooms are in a separate Worker
+with no public address. A small Pages function passes `/api` requests to it.
 
 ## Rules
 
@@ -18,8 +22,10 @@ browser A ── WebSocket ──► Worker ► Room (Durable Object) ◄── 
 
 A room is one Durable Object named by its code. It uses WebSocket hibernation,
 so idle rooms cost nothing, and it deletes itself 10 minutes after it empties.
-Requests are limited to 60 a minute per IP address, which makes guessing one of
-about 890 million codes impractical.
+Requests are limited per IP address. Cloudflare's counter is approximate: with a
+limit of 60 a minute, a live test got a few hundred through before refusals
+began. Finding one of about 890 million codes is still impractical from one
+address, but the code is an invitation, not strong protection.
 
 The room derives each member's id from a secret held by that tab. Members see
 only the id, so one cannot pose as another.

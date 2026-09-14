@@ -18,7 +18,7 @@
     "format": "biome check --write .",
     "test": "npm test -w @localsync/protocol",
     "test:e2e": "playwright test -c e2e",
-    "deploy": "npm run build && npm run deploy -w @localsync/worker"
+    "deploy": "npm run build && npm run deploy -w @localsync/worker && npm run deploy -w @localsync/web"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
