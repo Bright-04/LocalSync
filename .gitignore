@@ -5,6 +5,7 @@ dist/
 npm-debug.log*
 
 # Cloudflare
+wrangler.e2e.jsonc
 .wrangler/
 .dev.vars*
 

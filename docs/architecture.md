@@ -57,6 +57,10 @@ block { sha256 } + bytes ►  verify, write to disk
 - To resume, the sender offers the same id on a new channel, and `fromBlock`
   names the first missing block. The person is not asked twice.
 
+Text uses the same path, marked `kind: text`. It skips the question and stays in
+memory. Text over 1 MiB is treated as a file. Received code is shown through
+React elements, never as HTML.
+
 Received files go to the browser's private storage through a worker, then to the
 downloads folder. Each tab locks its own storage folder, and the next page load
 deletes folders whose tab is gone.

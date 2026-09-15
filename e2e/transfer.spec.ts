@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { type Browser, expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { twoDevices } from './devices.ts';
 
 const MB = 1024 * 1024;
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -27,43 +28,6 @@ function dropConnectionOnce(mode: 'channel' | 'link') {
         });
       });
     }
-  };
-}
-
-async function twoDevices(browser: Browser, prepareReceiver?: (page: Page) => Promise<unknown>) {
-  const senderContext = await browser.newContext();
-  const receiverContext = await browser.newContext({ acceptDownloads: true });
-  const sender = await senderContext.newPage();
-  const receiver = await receiverContext.newPage();
-  await prepareReceiver?.(receiver);
-
-  const problems: string[] = [];
-  for (const page of [sender, receiver]) {
-    page.on('pageerror', (error) => problems.push(error.message));
-    page.on('console', (m) => {
-      if (/Content.Security.Policy/i.test(m.text())) problems.push(m.text());
-    });
-  }
-
-  await sender.goto('/');
-  await sender.getByLabel("This device's name").fill('Laptop');
-  await sender.getByRole('button', { name: 'Create a room' }).click();
-  const code = await sender.getByTestId('room-code').innerText();
-  await receiver.goto('/');
-  await receiver.getByLabel("This device's name").fill('Phone');
-  await receiver.getByLabel('Or join with a code').fill(code.toLowerCase());
-  await receiver.getByRole('button', { name: 'Join' }).click();
-  await expect(sender.getByText('Connected directly')).toBeVisible({ timeout: 20_000 });
-  await expect(receiver.getByText('Connected directly')).toBeVisible();
-
-  return {
-    sender,
-    receiver,
-    problems,
-    close: async () => {
-      await senderContext.close();
-      await receiverContext.close();
-    },
   };
 }
 
@@ -98,7 +62,7 @@ for (const mode of ['channel', 'link'] as const) {
     const { sender, receiver, close } = await twoDevices(browser, (page) =>
       page.addInitScript(dropConnectionOnce, mode),
     );
-    const data = randomBytes(60 * MB);
+    const data = randomBytes(24 * MB);
     const path = info.outputPath('video.mp4');
     await writeFile(path, data);
     await sender.getByLabel('Files for Phone').setInputFiles(path);

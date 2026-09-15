@@ -19,6 +19,7 @@ the QR code with the other device, and send. Nothing to install, no account.
 |---|---|
 | Rooms with QR code and short code | Works |
 | Several files at once, accept or decline | Works |
+| Text and code, with highlighting, copy and paste | Works |
 | SHA-256 check on every 1 MiB block | Works |
 | Resume after a dropped connection | Works while both tabs stay open |
 | Showing a matching code on both screens | Planned |
@@ -32,8 +33,8 @@ the QR code with the other device, and send. Nothing to install, no account.
   relay server, so transfers fail there and the page says so.
 - **You trust the server that introduces the devices.** A tampered signaling
   server could insert itself between them. The planned matching code closes this.
-- Anyone with the room code can join and offer files. Nothing is received until
-  you accept it.
+- Anyone with the room code can join. Files need your consent. Text up to 1 MB
+  appears at once; it is only displayed, never run.
 
 ## Development
 

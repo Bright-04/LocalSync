@@ -4,16 +4,34 @@ import {
   createCode,
   decode,
   deviceName,
+  MAX_TEXT_BYTES,
   parseClientMessage,
   parseCode,
   safeFileName,
 } from '../src/index.ts';
 
 const offer = { type: 'offer', version: 1, id: 'a', name: 'a.txt', size: 1, blockSize: 65536 };
+const asFile = { ...offer, kind: 'file', language: '' };
 
 describe('decode', () => {
   it('accepts a valid offer', () => {
-    expect(decode(JSON.stringify(offer))).toEqual(offer);
+    expect(decode(JSON.stringify(offer))).toEqual(asFile);
+  });
+
+  it('accepts text with a language', () => {
+    const text = { ...offer, kind: 'text', language: 'python' };
+    expect(decode(JSON.stringify(text))).toEqual(text);
+  });
+
+  it('treats oversized text as a file, which needs consent', () => {
+    const text = { ...offer, kind: 'text', size: MAX_TEXT_BYTES + 1 };
+    expect(decode(JSON.stringify(text))).toMatchObject({ kind: 'file' });
+  });
+
+  it.each(['<script>', 'x'.repeat(21), 7, null])('ignores the bad language %j', (language) => {
+    expect(decode(JSON.stringify({ ...offer, kind: 'text', language }))).toMatchObject({
+      language: '',
+    });
   });
 
   it.each([

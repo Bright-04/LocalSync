@@ -120,6 +120,10 @@ class DiskSink implements FileSink {
   }
 }
 
+export function createMemorySink(size: number): FileSink {
+  return new MemorySink(size);
+}
+
 class MemorySink implements FileSink {
   #bytes: Uint8Array<ArrayBuffer>;
 

@@ -1,6 +1,8 @@
 import { formatBytes } from '../lib/format.ts';
+import { labelOf } from '../lib/languages.ts';
 import { isFinished, type TransferView } from '../lib/session.ts';
 import { quietButton } from './styles.ts';
+import { TextContent } from './TextContent.tsx';
 
 interface Props {
   transfers: TransferView[];
@@ -17,7 +19,7 @@ export function TransferList({ transfers, onAnswer, onCancel, onDismiss, onClear
     <section aria-labelledby="files">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 id="files" className="font-semibold text-white">
-          Files
+          Shared items
         </h2>
         <div className="flex gap-2">
           {waiting.length > 1 && (
@@ -68,7 +70,7 @@ function TransferRow({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 flex-1 basis-48">
           <p className="truncate font-medium text-white" title={t.name}>
-            {t.name}
+            {t.text ? (labelOf(t.text.language) ?? 'Text') : t.name}
           </p>
           <p className="mt-1 text-sm text-slate-400">
             {t.direction === 'send' ? 'To' : 'From'} {t.peerName} · {formatBytes(t.size)}
@@ -109,6 +111,10 @@ function TransferRow({
         </div>
       </div>
 
+      {t.text?.content != null && (
+        <TextContent content={t.text.content} language={t.text.language} name={t.name} />
+      )}
+
       {(t.state === 'active' || t.state === 'interrupted') && (
         <div
           className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10"
@@ -131,6 +137,7 @@ function TransferRow({
 function describe(t: TransferView, percent: number): string {
   switch (t.state) {
     case 'offered':
+      if (t.text) return 'Sending…';
       return t.direction === 'send' ? 'Waiting for them to accept' : 'Wants to send you this file';
     case 'active': {
       const speed = t.bytesPerSecond > 0 ? ` · ${formatBytes(t.bytesPerSecond)}/s` : '';
@@ -139,6 +146,7 @@ function describe(t: TransferView, percent: number): string {
     case 'interrupted':
       return `Paused at ${percent}%. Continues when the device reconnects.`;
     case 'done':
+      if (t.text) return t.direction === 'send' ? 'Delivered' : 'Received';
       return t.direction === 'send' ? 'Delivered and verified' : 'Received and verified';
     case 'declined':
       return 'Declined';

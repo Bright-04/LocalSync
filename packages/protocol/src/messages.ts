@@ -11,6 +11,9 @@ export const FRAME_SIZE = 64 * 1024;
 /** Blocks that may be sent but not yet acknowledged. Bounds receiver memory. */
 export const WINDOW_BLOCKS = 8;
 
+/** Larger text is offered as a file, so it cannot fill a screen or memory unasked. */
+export const MAX_TEXT_BYTES = 1024 * 1024;
+
 const MIN_BLOCK_SIZE = 1024;
 const MAX_BLOCK_SIZE = 4 * 1024 * 1024;
 const MAX_CONTROL_LENGTH = 4096;
@@ -22,6 +25,10 @@ export interface Offer {
   name: string;
   size: number;
   blockSize: number;
+  /** Text is shown on arrival. A file needs the person's consent. */
+  kind: 'file' | 'text';
+  /** Highlighting hint for text, such as `python`. Empty for plain text. */
+  language: string;
 }
 
 /**
@@ -74,6 +81,12 @@ export function decode(text: string): ControlMessage {
           name: safeFileName(m.name),
           size: m.size,
           blockSize: m.blockSize,
+          // Older pages send no kind.
+          kind: m.kind === 'text' && m.size <= MAX_TEXT_BYTES ? 'text' : 'file',
+          language:
+            typeof m.language === 'string' && /^[a-z0-9+#-]{1,20}$/.test(m.language)
+              ? m.language
+              : '',
         };
       }
       break;

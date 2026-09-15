@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { type Clip, clipFrom } from '../lib/clipboard.ts';
 import { loadName } from '../lib/device.ts';
 import { isFinished, Session, type Snapshot } from '../lib/session.ts';
 import type { RoomStatus } from '../lib/signaling.ts';
+import { Composer } from './Composer.tsx';
 import { Notice } from './Notice.tsx';
 import { PeerCard } from './PeerCard.tsx';
 import { QrCode } from './QrCode.tsx';
@@ -39,6 +41,21 @@ export function Room({ code }: { code: string }) {
     return () => removeEventListener('beforeunload', warn);
   }, [busy]);
 
+  const [draft, setDraft] = useState<{ clip: Clip; peerId?: string } | null>(null);
+  const composing = draft !== null;
+  useEffect(() => {
+    if (composing) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const clip = clipFrom(event.clipboardData);
+      if (!clip) return;
+      event.preventDefault();
+      // Always shown before sending: a clipboard often holds a password.
+      setDraft({ clip });
+    };
+    addEventListener('paste', onPaste);
+    return () => removeEventListener('paste', onPaste);
+  }, [composing]);
+
   const ended = ENDED[room];
   if (ended) {
     return (
@@ -75,11 +92,24 @@ export function Room({ code }: { code: string }) {
                 key={peer.id}
                 peer={peer}
                 onFiles={(files) => session?.sendFiles(peer.id, files)}
+                onText={() => setDraft({ clip: { text: '' }, peerId: peer.id })}
               />
             ))}
           </ul>
         )}
       </section>
+
+      {draft && session && (
+        <Composer
+          initial={draft.clip}
+          initialPeerId={draft.peerId}
+          peers={peers.filter(({ state }) => state === 'connected')}
+          onSendText={(peerId, text, language) => session.sendText(peerId, text, language)}
+          onSendFiles={(peerId, files) => session.sendFiles(peerId, files)}
+          // A late close must not take away a newer draft.
+          onClose={() => setDraft((current) => (current === draft ? null : current))}
+        />
+      )}
 
       {transfers.length > 0 && session && (
         <TransferList

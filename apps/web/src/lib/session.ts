@@ -2,6 +2,7 @@ import {
   type Channel,
   encode,
   Inbox,
+  MAX_TEXT_BYTES,
   type Offer,
   type PeerInfo,
   readOffer,
@@ -10,9 +11,10 @@ import {
   sendFile,
   TransferError,
 } from '@localsync/protocol';
+import { extensionOf } from './languages.ts';
 import { type LinkSignal, PeerLink } from './peerLink.ts';
 import { type RoomStatus, Signaling } from './signaling.ts';
-import { createSink, type FileSink } from './storage.ts';
+import { createMemorySink, createSink, type FileSink } from './storage.ts';
 
 export type PeerState = 'connecting' | 'connected' | 'blocked';
 
@@ -46,6 +48,8 @@ export interface TransferView {
   error?: string;
   /** Set on a finished incoming file. */
   url?: string;
+  /** Set for text. Incoming text has no content until it is complete. */
+  text?: { language: string; content: string | null };
 }
 
 export interface Snapshot {
@@ -86,6 +90,8 @@ interface Incoming extends Transfer {
 
 const MAX_PARALLEL_SENDS = 3;
 const MAX_PENDING_OFFERS = 200;
+/** Text arrives without asking, so a peer must not be able to send it forever. */
+const MAX_KEPT_TEXTS = 200;
 const RESUME_DELAY_MS = 500;
 const PUBLISH_MS = 60;
 
@@ -187,6 +193,31 @@ export class Session {
       void this.#send(outgoing);
     }
     this.#changed();
+  }
+
+  /** Returns false when the text is too long and should be sent as a file. */
+  sendText(peerId: string, content: string, language: string): boolean {
+    const peer = this.#peers.get(peerId);
+    const file = new File([content], `text.${extensionOf(language)}`);
+    if (!peer || file.size > MAX_TEXT_BYTES) return false;
+
+    const outgoing: Outgoing = {
+      file,
+      ...newTransfer({
+        id: crypto.randomUUID(),
+        peerId,
+        peerName: peer.info.name,
+        direction: 'send',
+        name: file.name,
+        size: file.size,
+        text: { language, content },
+      }),
+    };
+    this.#outgoing.set(outgoing.view.id, outgoing);
+    this.#order.unshift(outgoing);
+    void this.#send(outgoing);
+    this.#changed();
+    return true;
   }
 
   answer(id: string, accept: boolean): void {
@@ -334,6 +365,7 @@ export class Session {
         const channel = await link.openFileChannel();
         const result = await sendFile(channel, file, {
           id,
+          ...(view.text ? { text: { language: view.text.language } } : {}),
           signal: abort.signal,
           onAccepted: async () => {
             release = await this.#slots.acquire();
@@ -398,6 +430,10 @@ export class Session {
     const pending = [...this.#incoming.values()].filter((t) => t.view.state === 'offered').length;
     if (pending >= MAX_PENDING_OFFERS) return null;
 
+    const isText = offer.kind === 'text';
+    const texts = [...this.#incoming.values()].filter((t) => t.view.text).length;
+    if (isText && texts >= MAX_KEPT_TEXTS) return null;
+
     let answer: (accept: boolean) => void = () => {};
     const answered = new Promise<boolean>((resolve) => {
       answer = resolve;
@@ -410,11 +446,12 @@ export class Session {
         direction: 'receive',
         name: offer.name,
         size: offer.size,
+        ...(isText ? { text: { language: offer.language, content: null } } : {}),
       }),
       offer,
       answer,
       answered,
-      accepted: false,
+      accepted: isText,
       storedBlocks: 0,
       sink: null,
       channel: null,
@@ -448,7 +485,9 @@ export class Session {
 
       const finished = transfer.view.state === 'done';
       if (!finished) this.#update(transfer, { state: 'active' });
-      transfer.sink ??= await createSink(transfer.view.id, transfer.view.size);
+      transfer.sink ??= transfer.view.text
+        ? createMemorySink(transfer.view.size)
+        : await createSink(transfer.view.id, transfer.view.size);
 
       await receiveFile(inbox, transfer.offer, transfer.sink, {
         fromBlock: transfer.storedBlocks,
@@ -459,7 +498,12 @@ export class Session {
         },
       });
 
-      if (!finished) {
+      if (!finished && transfer.view.text) {
+        const bytes = await (await transfer.sink.result()).arrayBuffer();
+        // `Blob.text` would drop a leading byte order mark.
+        const content = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+        this.#update(transfer, { state: 'done', text: { ...transfer.view.text, content } });
+      } else if (!finished) {
         // A neutral type, so a received page can never run on this origin.
         const blob = (await transfer.sink.result()).slice(0, undefined, 'application/octet-stream');
         const url = URL.createObjectURL(blob);
@@ -579,7 +623,7 @@ class Slots {
 }
 
 function newTransfer(
-  view: Pick<TransferView, 'id' | 'peerId' | 'peerName' | 'direction' | 'name' | 'size'>,
+  view: Pick<TransferView, 'id' | 'peerId' | 'peerName' | 'direction' | 'name' | 'size' | 'text'>,
 ): Transfer {
   return {
     view: { ...view, bytes: 0, bytesPerSecond: 0, state: 'offered' },

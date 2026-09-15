@@ -25,6 +25,9 @@ export default {
     const { success } = await env.ROOM_LIMIT.limit({ key: ip });
     if (!success) return new Response('Too many requests', { status: 429 });
 
+    // Answers only when the page's server can reach this Worker.
+    if (pathname === '/api/health') return new Response('ok');
+
     if (pathname === '/api/rooms' && request.method === 'POST') {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const code = createCode();

@@ -9,6 +9,7 @@
       "!**/dist",
       "!**/node_modules",
       "!**/.wrangler",
+      "!**/wrangler.e2e.jsonc",
       "!**/test-results",
       "!**/playwright-report"
     ]

@@ -1,6 +1,6 @@
 import { type DragEvent, useRef, useState } from 'react';
 import type { PeerView } from '../lib/session.ts';
-import { primaryButton } from './styles.ts';
+import { primaryButton, quietButton } from './styles.ts';
 
 const STATUS: Record<PeerView['state'], string> = {
   connected: 'Connected directly',
@@ -8,7 +8,13 @@ const STATUS: Record<PeerView['state'], string> = {
   blocked: 'This network blocks direct connections. Put both devices on the same Wi-Fi.',
 };
 
-export function PeerCard({ peer, onFiles }: { peer: PeerView; onFiles: (files: File[]) => void }) {
+interface Props {
+  peer: PeerView;
+  onFiles: (files: File[]) => void;
+  onText: () => void;
+}
+
+export function PeerCard({ peer, onFiles, onText }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const ready = peer.state === 'connected';
@@ -46,14 +52,19 @@ export function PeerCard({ peer, onFiles }: { peer: PeerView; onFiles: (files: F
           event.target.value = '';
         }}
       />
-      <button
-        type="button"
-        className={`${primaryButton} w-full`}
-        disabled={!ready}
-        onClick={() => input.current?.click()}
-      >
-        Send files
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`${primaryButton} flex-1`}
+          disabled={!ready}
+          onClick={() => input.current?.click()}
+        >
+          Send files
+        </button>
+        <button type="button" className={quietButton} disabled={!ready} onClick={onText}>
+          Send text
+        </button>
+      </div>
     </li>
   );
 }

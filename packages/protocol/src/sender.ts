@@ -20,6 +20,8 @@ export interface FileSource {
 
 export interface SendOptions {
   id: string;
+  /** Marks the content as text to show rather than a file to save. */
+  text?: { language: string };
   blockSize?: number;
   signal?: AbortSignal;
   /** Runs after the peer accepts and before the first block. */
@@ -53,6 +55,8 @@ export async function sendFile(
         name: file.name.slice(-1024),
         size: file.size,
         blockSize,
+        kind: options.text ? 'text' : 'file',
+        language: options.text?.language ?? '',
       }),
     );
 

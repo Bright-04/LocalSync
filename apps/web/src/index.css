@@ -1,1 +1,51 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+/* Native option lists ignore the page colours. */
+option {
+  background: #131826;
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: #94a3b8;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-name,
+.hljs-section {
+  color: #c4b5fd;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute {
+  color: #86efac;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable {
+  color: #fdba74;
+}
+
+.hljs-title,
+.hljs-type,
+.hljs-built_in,
+.hljs-attr,
+.hljs-property {
+  color: #7dd3fc;
+}
+
+.hljs-deletion {
+  color: #fda4af;
+}
