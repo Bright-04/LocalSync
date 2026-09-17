@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { Highlighted } from '../lib/highlight.ts';
 import { splitLinks } from '../lib/links.ts';
-import { save } from '../lib/session.ts';
+import { save } from '../lib/receiving.ts';
 import { quietButton } from './styles.ts';
 
 /** Colouring very long code would freeze a phone. It is still shown, uncoloured. */

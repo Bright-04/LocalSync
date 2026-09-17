@@ -1,6 +1,14 @@
 import { Inbox } from './channel.ts';
 import { TransferError } from './errors.ts';
-import { blockCount, decode, encode, type Offer, sha256Hex, WINDOW_BLOCKS } from './messages.ts';
+import {
+  type BatchHead,
+  blockCount,
+  decode,
+  encode,
+  type Offer,
+  sha256Hex,
+  WINDOW_BLOCKS,
+} from './messages.ts';
 import { reportFailure } from './sender.ts';
 
 /** Where verified blocks go. */
@@ -18,9 +26,10 @@ export interface ReceiveOptions {
   onStored?: (blocks: number) => void;
 }
 
-export async function readOffer(inbox: Inbox): Promise<Offer> {
+/** Reads the first message of a channel, which says what the channel is for. */
+export async function readOpening(inbox: Inbox): Promise<Offer | BatchHead> {
   const message = await inbox.control();
-  if (message.type !== 'offer') {
+  if (message.type !== 'offer' && message.type !== 'batch') {
     throw new TransferError('protocol', 'Protocol error: expected an offer.');
   }
   return message;

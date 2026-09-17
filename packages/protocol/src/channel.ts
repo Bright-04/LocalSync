@@ -26,6 +26,7 @@ export class Inbox {
   #queuedBytes = 0;
   #failure: Error | null = null;
   #wakes: (() => void)[] = [];
+  #detach: (() => void)[] = [];
 
   constructor(
     readonly channel: Channel,
@@ -42,7 +43,12 @@ export class Inbox {
       this.#queue.push(data);
       this.#notify();
     };
-    channel.onclose = () => this.#fail(new TransferError('closed', 'The connection was lost.'));
+    channel.onclose = () => {
+      this.#fail(new TransferError('closed', 'The connection was lost.'));
+      // One signal can serve thousands of channels and must not keep them alive.
+      for (const detach of this.#detach) detach();
+      this.#detach = [];
+    };
 
     if (signal) this.cancelOn(signal);
   }
@@ -60,7 +66,10 @@ export class Inbox {
       this.channel.close();
     };
     if (signal.aborted) abort();
-    else signal.addEventListener('abort', abort, { once: true });
+    else {
+      signal.addEventListener('abort', abort, { once: true });
+      this.#detach.push(() => signal.removeEventListener('abort', abort));
+    }
   }
 
   get hasMessage(): boolean {

@@ -13,19 +13,18 @@ import {
 
 /** The parts of a browser `File` the sender needs. */
 export interface FileSource {
-  readonly name: string;
   readonly size: number;
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 }
 
 export interface SendOptions {
   id: string;
+  /** Position in the batch. Leave out for text. */
+  index?: number;
   /** Marks the content as text to show rather than a file to save. */
   text?: { language: string };
   blockSize?: number;
   signal?: AbortSignal;
-  /** Runs after the peer accepts and before the first block. */
-  onAccepted?: () => Promise<void> | void;
   /** Bytes the receiver has verified and stored, not merely bytes sent. */
   onProgress?: (bytes: number) => void;
 }
@@ -52,7 +51,7 @@ export async function sendFile(
         type: 'offer',
         version: PROTOCOL_VERSION,
         id: options.id,
-        name: file.name.slice(-1024),
+        index: options.index ?? 0,
         size: file.size,
         blockSize,
         kind: options.text ? 'text' : 'file',
@@ -67,7 +66,6 @@ export async function sendFile(
     let stored = reply.fromBlock;
     let sent = stored;
     onProgress?.(bytesInBlocks(stored, file.size, blockSize));
-    await options.onAccepted?.();
 
     for (;;) {
       // Read replies when some are waiting, when the window is full, or when
@@ -84,6 +82,9 @@ export async function sendFile(
 
       const start = sent * blockSize;
       const data = new Uint8Array(await file.slice(start, start + blockSize).arrayBuffer());
+      if (data.length !== bytesInBlocks(sent + 1, file.size, blockSize) - start) {
+        throw new Error('The file changed while it was being sent.');
+      }
       channel.send(encode({ type: 'block', index: sent, sha256: await sha256Hex(data) }));
       for (let at = 0; at < data.length; at += FRAME_SIZE) {
         await channel.drained();

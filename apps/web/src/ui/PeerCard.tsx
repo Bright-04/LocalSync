@@ -1,4 +1,5 @@
 import { type DragEvent, useRef, useState } from 'react';
+import { droppedFrom, type Picked, pickedFrom } from '../lib/picking.ts';
 import type { PeerView } from '../lib/session.ts';
 import { primaryButton, quietButton } from './styles.ts';
 
@@ -10,7 +11,7 @@ const STATUS: Record<PeerView['state'], string> = {
 
 interface Props {
   peer: PeerView;
-  onFiles: (files: File[]) => void;
+  onFiles: (files: Picked[]) => void;
   onText: () => void;
 }
 
@@ -21,8 +22,10 @@ export function PeerCard({ peer, onFiles, onText }: Props) {
 
   const drop = (event: DragEvent) => {
     event.preventDefault();
+    // The room also accepts drops, for people who miss a card.
+    event.stopPropagation();
     setOver(false);
-    if (ready) onFiles([...event.dataTransfer.files]);
+    if (ready) void droppedFrom(event.dataTransfer).then(onFiles);
   };
 
   return (
@@ -48,7 +51,7 @@ export function PeerCard({ peer, onFiles, onText }: Props) {
         hidden
         aria-label={`Files for ${peer.name}`}
         onChange={(event) => {
-          onFiles([...(event.target.files ?? [])]);
+          onFiles(pickedFrom(event.target.files ?? []));
           event.target.value = '';
         }}
       />

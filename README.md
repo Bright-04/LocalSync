@@ -19,15 +19,18 @@ the QR code with the other device, and send. Nothing to install, no account.
 |---|---|
 | Rooms with QR code and short code | Works |
 | Several files at once, accept or decline | Works |
+| Folders, up to 10,000 files at a time | Works, saved as a ZIP |
+| Receiver chooses and renames files | Works |
+| Sending to several devices at once | Works |
 | Text and code, with highlighting, copy and paste | Works |
 | SHA-256 check on every 1 MiB block | Works |
 | Resume after a dropped connection | Works while both tabs stay open |
 | Showing a matching code on both screens | Planned |
-| One sender to many receivers | Planned |
 
 ## Limits
 
 - Connecting needs internet, even though the file stays on the local network.
+- Empty folders are not sent, because browsers do not report them.
 - Both tabs must stay open. The page keeps the screen awake during a transfer.
 - Some guest and office networks block device-to-device traffic. There is no
   relay server, so transfers fail there and the page says so.

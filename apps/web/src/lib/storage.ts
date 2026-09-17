@@ -52,17 +52,15 @@ async function claimFolder(): Promise<void> {
   }
 }
 
-class DiskSink implements FileSink {
+/** One worker for all files, because starting one takes longer than a small file. */
+class DiskWorker {
   readonly #worker = new Worker(new URL('./storage.worker.ts', import.meta.url), {
     type: 'module',
   });
   readonly #pending = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
-  readonly #file: string;
   #nextId = 0;
-  #open = true;
 
-  private constructor(file: string) {
-    this.#file = file;
+  constructor() {
     this.#worker.onmessage = ({ data }: MessageEvent<StorageReply>) => {
       const waiter = this.#pending.get(data.id);
       this.#pending.delete(data.id);
@@ -75,26 +73,42 @@ class DiskSink implements FileSink {
     };
   }
 
-  static async open(id: string): Promise<DiskSink> {
-    const sink = new DiskSink(id);
-    try {
-      await sink.#call((request) => ({ id: request, op: 'open', folder, file: id }));
-      return sink;
-    } catch (error) {
-      sink.#worker.terminate();
-      throw error;
-    }
+  call(build: (id: number) => StorageRequest, transfer: Transferable[] = []): Promise<void> {
+    const id = this.#nextId++;
+    return new Promise((resolve, reject) => {
+      this.#pending.set(id, { resolve, reject });
+      this.#worker.postMessage(build(id), transfer);
+    });
+  }
+}
+
+let disk: DiskWorker | null = null;
+
+class DiskSink implements FileSink {
+  readonly #disk: DiskWorker;
+  readonly #file: string;
+  #open = true;
+
+  private constructor(worker: DiskWorker, file: string) {
+    this.#disk = worker;
+    this.#file = file;
+  }
+
+  static async open(file: string): Promise<DiskSink> {
+    disk ??= new DiskWorker();
+    await disk.call((id) => ({ id, op: 'open', folder, file }));
+    return new DiskSink(disk, file);
   }
 
   write(position: number, data: Uint8Array<ArrayBuffer>): Promise<void> {
-    return this.#call((id) => ({ id, op: 'write', position, data }), [data.buffer]);
+    const file = this.#file;
+    return this.#disk.call((id) => ({ id, op: 'write', file, position, data }), [data.buffer]);
   }
 
   async finish(): Promise<void> {
     if (!this.#open) return;
-    await this.#call((id) => ({ id, op: 'close' }));
+    await this.#disk.call((id) => ({ id, op: 'close', file: this.#file }));
     this.#open = false;
-    this.#worker.terminate();
   }
 
   async result(): Promise<Blob> {
@@ -103,20 +117,12 @@ class DiskSink implements FileSink {
   }
 
   async discard(): Promise<void> {
-    await this.finish().catch(() => this.#worker.terminate());
+    await this.finish().catch(() => undefined);
     await (await this.#folder()).removeEntry(this.#file).catch(() => undefined);
   }
 
   async #folder(): Promise<FileSystemDirectoryHandle> {
     return (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
-  }
-
-  #call(build: (id: number) => StorageRequest, transfer: Transferable[] = []): Promise<void> {
-    const id = this.#nextId++;
-    return new Promise((resolve, reject) => {
-      this.#pending.set(id, { resolve, reject });
-      this.#worker.postMessage(build(id), transfer);
-    });
   }
 }
 

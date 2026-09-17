@@ -1,62 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type Channel,
   encode,
   Inbox,
   type Offer,
-  type Payload,
-  readOffer,
+  readOpening,
   receiveFile,
   type Sink,
   sendFile,
-  TransferError,
   WINDOW_BLOCKS,
 } from '../src/index.ts';
+import { channelPair, type Tamper } from './channelPair.ts';
 
 const BLOCK = 128 * 1024;
 
-type Tamper = (
-  data: string | Uint8Array<ArrayBuffer>,
-  n: number,
-) => typeof data | 'drop-connection';
-
-/** Two ends of an in-memory channel that delivers asynchronously and copies data. */
-function channelPair(tamper: Tamper = (data) => data): [Channel, Channel] {
-  const closed = new Set<Channel>();
-  const make = (peer: () => Channel, change: Tamper, count = 0): Channel => ({
-    onmessage: null,
-    onclose: null,
-    send(data) {
-      if (closed.has(this)) throw new TransferError('closed', 'The connection was lost.');
-      const out = change(data, count++);
-      if (out === 'drop-connection') {
-        this.close();
-        return;
-      }
-      const copy: Payload = typeof out === 'string' ? out : out.slice().buffer;
-      setTimeout(() => peer().onmessage?.(copy), 0);
-    },
-    async drained() {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (closed.has(this)) throw new TransferError('closed', 'The connection was lost.');
-    },
-    close() {
-      if (closed.has(this)) return;
-      closed.add(this);
-      // As in a browser, the other end learns this after earlier messages.
-      setTimeout(() => {
-        closed.add(peer());
-        this.onclose?.();
-        peer().onclose?.();
-      }, 0);
-    },
-  });
-  const a: Channel = make(() => b, tamper);
-  const b: Channel = make(
-    () => a,
-    (data) => data,
-  );
-  return [a, b];
+async function readFileOffer(inbox: Inbox): Promise<Offer> {
+  const opening = await readOpening(inbox);
+  if (opening.type !== 'offer') throw new Error('expected an offer');
+  return opening;
 }
 
 class MemorySink implements Sink {
@@ -93,7 +53,7 @@ async function attempt(
   let offer: Offer | undefined;
   const receiving = (async () => {
     const inbox = new Inbox(b);
-    offer = await readOffer(inbox);
+    offer = await readFileOffer(inbox);
     await receiveFile(inbox, offer, sink, {
       fromBlock: options.fromBlock ?? 0,
       ...(options.onStored ? { onStored: options.onStored } : {}),
@@ -174,11 +134,24 @@ describe('transfer', () => {
     expect(received).toMatchObject({ reason: { code: 'protocol' } });
   });
 
+  it('stops when the file on disk became shorter', async () => {
+    const [a, b] = channelPair();
+    const inbox = new Inbox(b);
+    const file = { size: 10, slice: () => new Blob(['short']) };
+    const sending = sendFile(a, file, { id: 't1' });
+    const receiving = readFileOffer(inbox).then((offer) =>
+      receiveFile(inbox, offer, new MemorySink(10), { fromBlock: 0 }),
+    );
+    const [sent, received] = await Promise.allSettled([sending, receiving]);
+    expect(sent).toMatchObject({ reason: { message: expect.stringContaining('changed') } });
+    expect(received).toMatchObject({ reason: { code: 'cancelled' } });
+  });
+
   it('reports a decline', async () => {
     const [a, b] = channelPair();
     const inbox = new Inbox(b);
     const sending = sendFile(a, randomFile(10), { id: 't1' });
-    await readOffer(inbox);
+    await readFileOffer(inbox);
     b.send(encode({ type: 'decline' }));
     expect(await sending).toBe('declined');
   });
@@ -189,7 +162,7 @@ describe('transfer', () => {
     const file = randomFile(BLOCK * 40);
     const receiving = (async () => {
       const inbox = new Inbox(b);
-      const offer = await readOffer(inbox);
+      const offer = await readFileOffer(inbox);
       await receiveFile(inbox, offer, new MemorySink(file.size), { fromBlock: 0 });
     })();
     const sending = sendFile(a, file, {
@@ -218,7 +191,7 @@ describe('transfer', () => {
       blockSize: BLOCK,
       signal: abort.signal,
     }).catch(() => undefined);
-    await readOffer(inbox);
+    await readFileOffer(inbox);
     inbox.maxBytes = Number.POSITIVE_INFINITY;
     b.send(encode({ type: 'accept', fromBlock: 0 }));
     await expect.poll(() => headers, { timeout: 4000 }).toBe(WINDOW_BLOCKS);

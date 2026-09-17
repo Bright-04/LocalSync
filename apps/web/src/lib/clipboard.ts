@@ -1,9 +1,11 @@
-export type Clip = { text: string } | { files: File[] };
+import { type Picked, pickedFrom } from './picking.ts';
+
+export type Clip = { text: string } | { files: Picked[] };
 
 /** Files win over text: copying a file also puts its name on the clipboard. */
 export function clipFrom(data: DataTransfer | null): Clip | null {
   if (!data) return null;
-  if (data.files.length > 0) return { files: [...data.files] };
+  if (data.files.length > 0) return { files: pickedFrom(data.files) };
   const text = data.getData('text/plain');
   return text ? { text } : null;
 }
@@ -16,7 +18,8 @@ export async function readClipboard(): Promise<Clip | null> {
       if (image) {
         const blob = await item.getType(image);
         const extension = image.slice('image/'.length).replace(/\W.*/, '');
-        return { files: [new File([blob], `pasted.${extension}`, { type: image })] };
+        const file = new File([blob], `pasted.${extension}`, { type: image });
+        return { files: pickedFrom([file]) };
       }
       if (item.types.includes('text/plain')) {
         return { text: await (await item.getType('text/plain')).text() };

@@ -1,38 +1,39 @@
 /// <reference lib="webworker" />
 
 /**
- * Writes one incoming file to the browser's private storage.
+ * Writes incoming files to the browser's private storage.
  *
  * This is a worker because Safari offers synchronous file handles only here,
  * and because disk writes then never block the page.
  */
 export type StorageRequest =
   | { id: number; op: 'open'; folder: string; file: string }
-  | { id: number; op: 'write'; position: number; data: Uint8Array<ArrayBuffer> }
-  | { id: number; op: 'close' };
+  | { id: number; op: 'write'; file: string; position: number; data: Uint8Array<ArrayBuffer> }
+  | { id: number; op: 'close'; file: string };
 
 export interface StorageReply {
   id: number;
   error?: string;
 }
 
-let handle: FileSystemSyncAccessHandle | null = null;
+const handles = new Map<string, FileSystemSyncAccessHandle>();
 
 async function run(request: StorageRequest): Promise<void> {
   if (request.op === 'open') {
     const root = await navigator.storage.getDirectory();
     const folder = await root.getDirectoryHandle(request.folder, { create: true });
     const file = await folder.getFileHandle(request.file, { create: true });
-    handle = await file.createSyncAccessHandle();
+    handles.set(request.file, await file.createSyncAccessHandle());
   } else if (request.op === 'write') {
+    const handle = handles.get(request.file);
     if (!handle) throw new Error('Storage is not open.');
     if (handle.write(request.data, { at: request.position }) !== request.data.length) {
       throw new Error('Not enough free storage for this file.');
     }
   } else {
-    handle?.flush();
-    handle?.close();
-    handle = null;
+    // No flush: these files need not survive a power cut, and it is slow.
+    handles.get(request.file)?.close();
+    handles.delete(request.file);
   }
 }
 

@@ -1,14 +1,15 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { type Clip, clipFrom } from '../lib/clipboard.ts';
 import { loadName } from '../lib/device.ts';
-import { isFinished, Session, type Snapshot } from '../lib/session.ts';
+import { droppedFrom, type Picked } from '../lib/picking.ts';
+import { Session, type Snapshot } from '../lib/session.ts';
 import type { RoomStatus } from '../lib/signaling.ts';
 import { Composer } from './Composer.tsx';
+import { type ItemActions, ItemList } from './ItemList.tsx';
 import { Notice } from './Notice.tsx';
 import { PeerCard } from './PeerCard.tsx';
 import { QrCode } from './QrCode.tsx';
 import { quietButton } from './styles.ts';
-import { TransferList } from './TransferList.tsx';
 
 const ENDED: Partial<Record<RoomStatus, [string, string]>> = {
   'not-found': ['This room does not exist', 'Codes stop working 10 minutes after a room empties.'],
@@ -16,7 +17,7 @@ const ENDED: Partial<Record<RoomStatus, [string, string]>> = {
   replaced: ['This room is open in another tab', 'Continue there, or reload this page.'],
 };
 
-const EMPTY: Snapshot = { room: 'connecting', peers: [], transfers: [] };
+const EMPTY: Snapshot = { room: 'connecting', peers: [], items: [] };
 const noSubscription = () => () => {};
 
 export function Room({ code }: { code: string }) {
@@ -28,12 +29,12 @@ export function Room({ code }: { code: string }) {
     return () => next.leave();
   }, [code]);
 
-  const { room, peers, transfers } = useSyncExternalStore(
+  const { room, peers, items } = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
     session?.getSnapshot ?? (() => EMPTY),
   );
 
-  const busy = transfers.some(({ state }) => state === 'active' || state === 'interrupted');
+  const busy = items.some(({ state }) => state === 'active' || state === 'interrupted');
   useEffect(() => {
     if (!busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -55,6 +56,40 @@ export function Room({ code }: { code: string }) {
     addEventListener('paste', onPaste);
     return () => removeEventListener('paste', onPaste);
   }, [composing]);
+
+  useEffect(() => {
+    // Without this, a file dropped beside a card would replace the page.
+    const onDragOver = (event: DragEvent) => event.preventDefault();
+    const onDrop = (event: DragEvent) => {
+      event.preventDefault();
+      if (composing || !event.dataTransfer) return;
+      void droppedFrom(event.dataTransfer).then((files) => {
+        if (files.length > 0) setDraft({ clip: { files } });
+      });
+    };
+    addEventListener('dragover', onDragOver);
+    addEventListener('drop', onDrop);
+    return () => {
+      removeEventListener('dragover', onDragOver);
+      removeEventListener('drop', onDrop);
+    };
+  }, [composing]);
+
+  const actions = useMemo<ItemActions | null>(
+    () =>
+      session && {
+        answer: (id, chosen) => session.answer(id, chosen),
+        cancel: (id) => session.cancel(id),
+        remove: (id) => session.remove(id),
+        saveFile: (id, index) => session.saveFile(id, index),
+        saveZip: (id) => session.saveZip(id),
+      },
+    [session],
+  );
+
+  const pick = (files: Picked[], peerId: string) => {
+    if (files.length > 0) setDraft({ clip: { files }, peerId });
+  };
 
   const ended = ENDED[room];
   if (ended) {
@@ -91,7 +126,7 @@ export function Room({ code }: { code: string }) {
               <PeerCard
                 key={peer.id}
                 peer={peer}
-                onFiles={(files) => session?.sendFiles(peer.id, files)}
+                onFiles={(files) => pick(files, peer.id)}
                 onText={() => setDraft({ clip: { text: '' }, peerId: peer.id })}
               />
             ))}
@@ -104,24 +139,14 @@ export function Room({ code }: { code: string }) {
           initial={draft.clip}
           initialPeerId={draft.peerId}
           peers={peers.filter(({ state }) => state === 'connected')}
-          onSendText={(peerId, text, language) => session.sendText(peerId, text, language)}
-          onSendFiles={(peerId, files) => session.sendFiles(peerId, files)}
+          onSendText={(peerIds, text, language) => session.sendText(peerIds, text, language)}
+          onSendFiles={(peerIds, files) => session.sendFiles(peerIds, files)}
           // A late close must not take away a newer draft.
           onClose={() => setDraft((current) => (current === draft ? null : current))}
         />
       )}
 
-      {transfers.length > 0 && session && (
-        <TransferList
-          transfers={transfers}
-          onAnswer={(id, accept) => session.answer(id, accept)}
-          onCancel={(id) => session.cancel(id)}
-          onDismiss={(id) => session.dismiss(id)}
-          onClear={() => {
-            for (const { id, state } of transfers) if (isFinished(state)) session.dismiss(id);
-          }}
-        />
-      )}
+      {items.length > 0 && actions && <ItemList items={items} actions={actions} />}
     </main>
   );
 }

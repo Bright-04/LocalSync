@@ -38,29 +38,44 @@ new id replaces it, and late messages for the old one are ignored.
 
 ## Transfers
 
-Each file has its own data channel.
+A selection of files is one batch. A batch channel asks for consent and stays
+open until the batch ends. Each file then has its own channel, three at a time.
 
 ```
-sender                      receiver
-offer           ──────►     asks the person
-                ◄──────     accept { fromBlock }  or  decline
-block { sha256 } + bytes ►  verify, write to disk
-                ◄──────     ack
-                  ...
-                ◄──────     done
+sender                          receiver
+batch, entries...   ─────►      asks the person, who may choose and rename
+                    ◄─────      choose { ranges }  or  decline
+
+   per chosen file, on its own channel
+   offer            ─────►
+                    ◄─────      accept { fromBlock }
+   block { sha256 } + bytes ►   verify, write to disk
+                    ◄─────      ack ... done
+
+finish              ─────►      anything still missing has failed
+                    ◄─────      done
 ```
 
-- At most 8 blocks of 1 MiB are unacknowledged. This bounds receiver memory, and
-  a sender that ignores it is disconnected.
+- At most 8 blocks of 1 MiB per file are unacknowledged. This bounds receiver
+  memory, and a sender that ignores it is disconnected.
 - A block is acknowledged after it is verified and written, so progress on the
   sender is true progress.
-- To resume, the sender offers the same id on a new channel, and `fromBlock`
-  names the first missing block. The person is not asked twice.
+- When any channel drops, the sender offers the whole batch again with the same
+  id. The receiver repeats its answer without asking the person, and `fromBlock`
+  names the first missing block of each file. After a reload the receiver has
+  nothing, so it asks again and says `resumed: false`.
+- New names stay on the receiver. The sender only learns which files were chosen.
+- Sending to several devices makes one independent batch for each.
 
-Text uses the same path, marked `kind: text`. It skips the question and stays in
-memory. Text over 1 MiB is treated as a file. Received code is shown through
-React elements, never as HTML.
+Text has its own channel, marked `kind: text`. It skips the question and stays in
+memory. Text over 1 MiB is refused. Received code is shown through React
+elements, never as HTML.
 
-Received files go to the browser's private storage through a worker, then to the
-downloads folder. Each tab locks its own storage folder, and the next page load
+Up to 10 loose files are saved one by one. Folders and larger selections become
+one ZIP, because a page cannot create folders and Chromium drops downloads past
+ten. The ZIP is not compressed: it is a list of headers around the stored files,
+so building it copies nothing.
+
+Received files go to the browser's private storage through one worker, then to
+the downloads folder. Each tab locks its own storage folder, and the next page load
 deletes folders whose tab is gone.
