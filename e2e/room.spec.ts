@@ -14,11 +14,11 @@ class Client {
     });
   }
 
-  async hello(secret: string, name = 'x'): Promise<this> {
+  async hello(secret: string, name = 'x', pin?: string): Promise<this> {
     if (this.#socket.readyState !== WebSocket.OPEN) {
       await new Promise((resolve) => this.#socket.addEventListener('open', resolve));
     }
-    this.send({ t: 'hello', secret: secret.padEnd(20, '-'), name, instance: 'i' });
+    this.send({ t: 'hello', secret: secret.padEnd(20, '-'), name, instance: 'i', pin });
     return this;
   }
 
@@ -93,4 +93,30 @@ test('a reconnecting tab replaces its old socket without appearing to leave', as
   expect(watcher.messages.some((m) => m.t === 'left')).toBe(false);
   watcher.close();
   second.close();
+});
+
+test('a PIN keeps others out, and wrong tries run out', async ({ request, baseURL }) => {
+  expect((await request.post('/api/rooms', { data: '12' })).status()).toBe(400);
+  const { code } = await (await request.post('/api/rooms', { data: '4821' })).json();
+  const join = (pin?: string) => new Client(baseURL!, code).hello(`s${pin}`, 'x', pin);
+
+  expect(await (await join()).closed).toBe(CloseCode.PinNeeded);
+  const member = await join('4821');
+  await member.expectMessage('welcome');
+
+  for (let i = 0; i < 10; i += 1) {
+    expect(await (await join(`000${i}`)).closed).toBe(CloseCode.PinWrong);
+  }
+  // Even the right PIN has to wait now, or guessing could simply go on.
+  expect(await (await join('4821')).closed).toBe(CloseCode.PinLocked);
+  member.close();
+});
+
+test('a pair room needs no creation and no other code length works', async ({ baseURL }) => {
+  const pair = 'ABCDEFGHJKMNPQRSTUVWXYZ234';
+  const member = await new Client(baseURL!, pair).hello('a');
+  await member.expectMessage('welcome');
+  member.close();
+  const response = await fetch(`${baseURL}/api/rooms/${pair}5/socket`);
+  expect(response.status).toBe(404);
 });

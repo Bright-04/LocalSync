@@ -6,6 +6,7 @@ import { primaryButton, quietButton } from './styles.ts';
 const STATUS: Record<PeerView['state'], string> = {
   connected: 'Connected directly',
   connecting: 'Connecting…',
+  rejected: 'The numbers did not match. Someone may be in between, so nothing is sent.',
   blocked: 'This network blocks direct connections. Put both devices on the same Wi-Fi.',
 };
 
@@ -13,9 +14,12 @@ interface Props {
   peer: PeerView;
   onFiles: (files: Picked[]) => void;
   onText: () => void;
+  onVerify: () => void;
+  onAutoAccept: (on: boolean) => void;
+  onForget: () => void;
 }
 
-export function PeerCard({ peer, onFiles, onText }: Props) {
+export function PeerCard({ peer, onFiles, onText, onVerify, onAutoAccept, onForget }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const ready = peer.state === 'connected';
@@ -38,9 +42,26 @@ export function PeerCard({ peer, onFiles, onText }: Props) {
       onDragLeave={() => setOver(false)}
       onDrop={drop}
     >
-      <p className="truncate font-semibold text-white">{peer.name}</p>
+      <div className="flex items-start gap-3">
+        <p className="min-w-0 flex-1 truncate font-semibold text-white">{peer.name}</p>
+        {peer.trusted && (
+          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300">
+            ✓ Verified
+          </span>
+        )}
+        {peer.code && !peer.trusted && (
+          <button
+            type="button"
+            aria-label={`Verify ${peer.name}`}
+            className="shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-white/10"
+            onClick={onVerify}
+          >
+            Verify
+          </button>
+        )}
+      </div>
       <p
-        className={`mb-4 mt-1 text-sm ${peer.state === 'blocked' ? 'text-amber-300' : 'text-slate-400'}`}
+        className={`mb-4 mt-1 text-sm ${peer.state === 'blocked' || peer.state === 'rejected' ? 'text-amber-300' : 'text-slate-400'}`}
       >
         {STATUS[peer.state]}
       </p>
@@ -68,6 +89,33 @@ export function PeerCard({ peer, onFiles, onText }: Props) {
           Send text
         </button>
       </div>
+      {peer.trusted && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+          <AutoAccept initial={peer.trusted.autoAccept} onChange={onAutoAccept} />
+          <button type="button" className="text-slate-400 underline" onClick={onForget}>
+            Forget device
+          </button>
+        </div>
+      )}
     </li>
+  );
+}
+
+/** Has its own state, because saving takes a moment and the tick must not flicker. */
+function AutoAccept({ initial, onChange }: { initial: boolean; onChange: (on: boolean) => void }) {
+  const [on, setOn] = useState(initial);
+  return (
+    <label className="flex items-center gap-3">
+      <input
+        type="checkbox"
+        className="size-5 accent-indigo-500"
+        checked={on}
+        onChange={(event) => {
+          setOn(event.target.checked);
+          onChange(event.target.checked);
+        }}
+      />
+      Accept files without asking
+    </label>
   );
 }

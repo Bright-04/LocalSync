@@ -1,22 +1,30 @@
-import { CODE_LENGTH, parseCode } from '@localsync/protocol';
+import { CODE_LENGTH, isPin, parseCode } from '@localsync/protocol';
 import { type FormEvent, useState } from 'react';
-import { loadName, saveName } from '../lib/device.ts';
+import { loadName, saveName, savePin } from '../lib/device.ts';
+import { RememberedDevices } from './RememberedDevices.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
 
 export function Home() {
   const [name, setName] = useState(loadName);
   const [typed, setTyped] = useState('');
+  /** Null while the room is open to anyone with the code. */
+  const [pin, setPin] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const create = async () => {
+    if (pin !== null && !isPin(pin)) {
+      setError('A PIN has 4 to 8 digits.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch('/api/rooms', { method: 'POST' });
+      const response = await fetch('/api/rooms', { method: 'POST', ...(pin ? { body: pin } : {}) });
       if (response.status === 429) throw new Error('Too many tries. Wait a minute.');
       if (!response.ok) throw new Error('Could not create a room. Try again.');
       const { code } = (await response.json()) as { code: string };
+      if (pin) savePin(code, pin);
       location.hash = code;
     } catch (cause) {
       setError(
@@ -46,6 +54,8 @@ export function Home() {
         </p>
       </header>
 
+      <RememberedDevices />
+
       <label className="block text-sm text-slate-400">
         This device's name
         <input
@@ -67,6 +77,30 @@ export function Home() {
       >
         {busy ? 'Creating…' : 'Create a room'}
       </button>
+
+      <div className="space-y-3 text-sm text-slate-300">
+        <label className="flex items-center gap-3">
+          <input
+            type="checkbox"
+            className="size-5 accent-indigo-500"
+            checked={pin !== null}
+            onChange={(event) => setPin(event.target.checked ? '' : null)}
+          />
+          Ask for a PIN to join
+        </label>
+        {pin !== null && (
+          <input
+            aria-label="PIN for the new room"
+            className={`${textInput} font-mono tracking-widest`}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={8}
+            placeholder="4 to 8 digits"
+            value={pin}
+            onChange={(event) => setPin(event.target.value)}
+          />
+        )}
+      </div>
 
       <form onSubmit={join} className="space-y-2">
         <label htmlFor="code" className="text-sm text-slate-400">

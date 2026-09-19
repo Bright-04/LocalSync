@@ -22,3 +22,14 @@ function defaultName(): string {
   if (/Linux/.test(agent)) return 'Linux PC';
   return 'My device';
 }
+
+/** Kept for this tab only, so that a reload does not ask again. */
+const pinKey = (code: string) => `localsync-pin-${code}`;
+
+export function loadPin(code: string): string | null {
+  return sessionStorage.getItem(pinKey(code));
+}
+
+export function savePin(code: string, pin: string): void {
+  sessionStorage.setItem(pinKey(code), pin);
+}

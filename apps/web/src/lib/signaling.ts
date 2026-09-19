@@ -1,6 +1,14 @@
 import { type ClientMessage, CloseCode, type ServerMessage } from '@localsync/protocol';
 
-export type RoomStatus = 'connecting' | 'open' | 'not-found' | 'full' | 'replaced';
+export type RoomStatus =
+  | 'connecting'
+  | 'open'
+  | 'not-found'
+  | 'full'
+  | 'replaced'
+  | 'pin-needed'
+  | 'pin-wrong'
+  | 'pin-locked';
 
 export interface SignalingHandlers {
   onMessage: (message: ServerMessage) => void;
@@ -14,6 +22,9 @@ const FINAL: Record<number, RoomStatus> = {
   [CloseCode.RoomNotFound]: 'not-found',
   [CloseCode.RoomFull]: 'full',
   [CloseCode.Replaced]: 'replaced',
+  [CloseCode.PinNeeded]: 'pin-needed',
+  [CloseCode.PinWrong]: 'pin-wrong',
+  [CloseCode.PinLocked]: 'pin-locked',
 };
 
 /** Keeps one WebSocket to the room alive, reconnecting until told otherwise. */

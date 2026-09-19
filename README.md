@@ -25,7 +25,10 @@ the QR code with the other device, and send. Nothing to install, no account.
 | Text and code, with highlighting, copy and paste | Works |
 | SHA-256 check on every 1 MiB block | Works |
 | Resume after a dropped connection | Works while both tabs stay open |
-| Showing a matching code on both screens | Planned |
+| Matching number on both screens, to rule out someone in between | Works |
+| Remembered devices, which connect again without a code | Works |
+| Accepting files automatically from a verified device | Works, off by default |
+| Rooms with a PIN | Works |
 
 ## Limits
 
@@ -34,8 +37,12 @@ the QR code with the other device, and send. Nothing to install, no account.
 - Both tabs must stay open. The page keeps the screen awake during a transfer.
 - Some guest and office networks block device-to-device traffic. There is no
   relay server, so transfers fail there and the page says so.
-- **You trust the server that introduces the devices.** A tampered signaling
-  server could insert itself between them. The planned matching code closes this.
+- **Until you verify a device, you trust the server that introduced it.** A
+  tampered server could insert itself between two devices. Press Verify on both
+  and compare the numbers to rule that out. You need to do it once per device.
+- Remembered devices live in the browser. Clearing its data forgets them, and
+  Safari does so by itself after seven days without a visit.
+- Every device you connect to directly can recognise this browser again later.
 - Anyone with the room code can join. Files need your consent. Text up to 1 MB
   appears at once; it is only displayed, never run.
 

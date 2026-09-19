@@ -1,4 +1,5 @@
-import { type Channel, type Payload, TransferError } from '@localsync/protocol';
+import { type Channel, Inbox, type Payload, TransferError } from '@localsync/protocol';
+import { type Identity, type Introduction, introduce } from '@localsync/protocol/identity';
 
 /**
  * STUN only reveals a device's own public address, which helps on networks
@@ -12,6 +13,7 @@ const DISCONNECT_GRACE_MS = 6_000;
 const BUFFER_HIGH = 4 * 1024 * 1024;
 const BUFFER_LOW = 1024 * 1024;
 const FILE_CHANNEL = 'file';
+const LINK_CHANNEL = 'link';
 
 export type LinkSignal =
   | { link: string; kind: 'offer' | 'answer'; sdp: string }
@@ -24,6 +26,13 @@ export interface LinkHandlers {
   /** Called at most once. The link is closed and must be replaced. */
   onDead: (reason: 'timeout' | 'lost') => void;
   onFileChannel: (channel: Channel) => void;
+  /** The other device proved which key it holds. Missing on pages that cannot. */
+  onIntroduced: (introduction: Introduction) => void;
+}
+
+export interface Self {
+  identity: Promise<Identity>;
+  name: string;
 }
 
 /**
@@ -43,6 +52,7 @@ export class PeerLink {
   constructor(
     readonly id: string,
     initiator: boolean,
+    self: Self,
     handlers: LinkHandlers,
   ) {
     this.#handlers = handlers;
@@ -55,12 +65,14 @@ export class PeerLink {
     pc.onconnectionstatechange = () => this.#onState();
     pc.ondatachannel = ({ channel }) => {
       if (channel.label === FILE_CHANNEL) handlers.onFileChannel(rtcChannel(channel));
+      else if (channel.label === LINK_CHANNEL) this.#introduce(channel, false, self);
     };
 
     if (initiator) {
       // Creating any channel puts the data section in the offer. Later file
       // channels then need no further negotiation.
-      pc.createDataChannel('link');
+      const channel = pc.createDataChannel(LINK_CHANNEL);
+      channel.addEventListener('open', () => this.#introduce(channel, true, self), { once: true });
       void this.#guard(async () => {
         await pc.setLocalDescription();
         this.#sendDescription('offer');
@@ -134,6 +146,22 @@ export class PeerLink {
     }
   }
 
+  #introduce(dc: RTCDataChannel, initiator: boolean, self: Self): void {
+    // Created before the first await, so no message can arrive unheard.
+    const inbox = new Inbox(rtcChannel(dc));
+    void (async () => {
+      const introduction = await introduce(inbox, await self.identity, {
+        initiator,
+        name: self.name,
+        localFingerprint: fingerprintOf(this.#pc.localDescription),
+        remoteFingerprint: fingerprintOf(this.#pc.remoteDescription),
+      });
+      if (!this.#closed) this.#handlers.onIntroduced(introduction);
+    })().catch((error) => {
+      if (!this.#closed) console.warn('Could not identify the other device', error);
+    });
+  }
+
   #sendDescription(kind: 'offer' | 'answer'): void {
     const sdp = this.#pc.localDescription?.sdp;
     if (sdp && !this.#closed) this.#handlers.send({ link: this.id, kind, sdp });
@@ -154,6 +182,15 @@ export class PeerLink {
       this.#die('lost');
     }
   }
+}
+
+/** The certificate that the browser itself checks during the handshake. */
+function fingerprintOf(description: RTCSessionDescription | null): string {
+  const lines = description?.sdp.match(/^a=fingerprint:.+$/gm) ?? [];
+  const [fingerprint, ...others] = new Set(lines.map((line) => line.trim().toLowerCase()));
+  // More than one would leave open which certificate is really in use.
+  if (!fingerprint || others.length > 0) throw new Error('Unclear certificate fingerprint.');
+  return fingerprint;
 }
 
 function rtcChannel(dc: RTCDataChannel): Channel {

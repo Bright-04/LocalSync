@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   CloseCode,
   createCode,
+  isPairCode,
+  isPin,
   MAX_PEERS,
   type PeerInfo,
   parseClientMessage,
@@ -17,6 +19,10 @@ interface Env {
 /** How long a code keeps working while nobody is in the room. */
 const EMPTY_ROOM_TTL_MS = 10 * 60 * 1000;
 
+/** With the shortest PIN, trying every combination would take over 16 hours. */
+const MAX_WRONG_PINS = 10;
+const PIN_LOCK_MS = 60 * 1000;
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
@@ -29,9 +35,12 @@ export default {
     if (pathname === '/api/health') return new Response('ok');
 
     if (pathname === '/api/rooms' && request.method === 'POST') {
+      const body = await request.text();
+      const pin = body === '' ? null : body;
+      if (pin !== null && !isPin(pin)) return new Response('Bad PIN', { status: 400 });
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const code = createCode();
-        if (await env.ROOMS.getByName(code).open()) {
+        if (await env.ROOMS.getByName(code).open(pin)) {
           return Response.json({ code }, { headers: { 'Cache-Control': 'no-store' } });
         }
       }
@@ -43,7 +52,9 @@ export default {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected a WebSocket', { status: 426 });
       }
-      return env.ROOMS.getByName(code).fetch(request);
+      const room = env.ROOMS.getByName(code);
+      if (isPairCode(code)) await room.open(null);
+      return room.fetch(request);
     }
 
     return new Response('Not found', { status: 404 });
@@ -63,9 +74,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Claims this code. False when the room is already in use. */
-  async open(): Promise<boolean> {
+  async open(pin: string | null): Promise<boolean> {
     if (await this.ctx.storage.get('open')) return false;
     await this.ctx.storage.put('open', true);
+    if (pin) await this.ctx.storage.put('pin', pin);
     await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_TTL_MS);
     return true;
   }
@@ -95,6 +107,11 @@ export class Room extends DurableObject<Env> {
     const self = memberOf(socket);
 
     if (message?.t === 'hello' && !self) {
+      const refusal = await this.#checkPin(message.pin);
+      if (refusal) {
+        socket.close(refusal);
+        return;
+      }
       const id = await this.#deriveId(message.secret);
       const members = this.#members();
 
@@ -135,6 +152,21 @@ export class Room extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     if (this.ctx.getWebSockets().length === 0) await this.ctx.storage.deleteAll();
+  }
+
+  /** Returns the close code to refuse with, or null to let the device in. */
+  async #checkPin(given: string | undefined): Promise<number | null> {
+    const pin = await this.ctx.storage.get<string>('pin');
+    if (!pin) return null;
+    if (given === undefined) return CloseCode.PinNeeded;
+
+    const now = Date.now();
+    const wrong = await this.ctx.storage.get<{ count: number; since: number }>('wrongPins');
+    const recent = wrong && now - wrong.since < PIN_LOCK_MS ? wrong : { count: 0, since: now };
+    if (recent.count >= MAX_WRONG_PINS) return CloseCode.PinLocked;
+    if (given === pin) return null;
+    await this.ctx.storage.put('wrongPins', { ...recent, count: recent.count + 1 });
+    return CloseCode.PinWrong;
   }
 
   async #leave(socket: WebSocket): Promise<void> {

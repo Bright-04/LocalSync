@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { isPairCode, isPin } from '@localsync/protocol';
+import { type FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { type Clip, clipFrom } from '../lib/clipboard.ts';
-import { loadName } from '../lib/device.ts';
+import { loadName, loadPin, savePin } from '../lib/device.ts';
 import { droppedFrom, type Picked } from '../lib/picking.ts';
 import { Session, type Snapshot } from '../lib/session.ts';
 import type { RoomStatus } from '../lib/signaling.ts';
@@ -9,7 +10,8 @@ import { type ItemActions, ItemList } from './ItemList.tsx';
 import { Notice } from './Notice.tsx';
 import { PeerCard } from './PeerCard.tsx';
 import { QrCode } from './QrCode.tsx';
-import { quietButton } from './styles.ts';
+import { primaryButton, quietButton, textInput } from './styles.ts';
+import { VerifyDialog } from './VerifyDialog.tsx';
 
 const ENDED: Partial<Record<RoomStatus, [string, string]>> = {
   'not-found': ['This room does not exist', 'Codes stop working 10 minutes after a room empties.'],
@@ -17,17 +19,25 @@ const ENDED: Partial<Record<RoomStatus, [string, string]>> = {
   replaced: ['This room is open in another tab', 'Continue there, or reload this page.'],
 };
 
+const PIN_PROBLEM: Partial<Record<RoomStatus, string>> = {
+  'pin-needed': 'Ask the person who created the room.',
+  'pin-wrong': 'That PIN is wrong. Try again.',
+  'pin-locked': 'Too many wrong tries. Wait a minute, then try again.',
+};
+
 const EMPTY: Snapshot = { room: 'connecting', peers: [], items: [] };
 const noSubscription = () => () => {};
 
 export function Room({ code }: { code: string }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [pin, setPin] = useState({ value: loadPin(code), attempt: 0 });
+  const [verifying, setVerifying] = useState<string | null>(null);
 
   useEffect(() => {
-    const next = new Session(code, loadName());
+    const next = new Session(code, loadName(), pin.value);
     setSession(next);
     return () => next.leave();
-  }, [code]);
+  }, [code, pin]);
 
   const { room, peers, items } = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
@@ -91,6 +101,22 @@ export function Room({ code }: { code: string }) {
     if (files.length > 0) setDraft({ clip: { files }, peerId });
   };
 
+  const pinProblem = PIN_PROBLEM[room];
+  if (pinProblem) {
+    return (
+      <PinForm
+        problem={pinProblem}
+        onSubmit={(value) => {
+          savePin(code, value);
+          // The count makes the same PIN count as a new try.
+          setPin({ value, attempt: pin.attempt + 1 });
+        }}
+      />
+    );
+  }
+
+  const verifyingPeer = peers.find(({ id, state }) => id === verifying && state === 'connected');
+
   const ended = ENDED[room];
   if (ended) {
     return (
@@ -105,7 +131,14 @@ export function Room({ code }: { code: string }) {
 
   return (
     <main className="space-y-10">
-      <Invite code={code} />
+      {isPairCode(code) ? (
+        <p className="rounded-2xl border border-white/10 bg-white/5 p-6 text-sm text-slate-400">
+          Private room for two devices that know each other. On the other device, open LocalSync and
+          press Connect beside this device's name.
+        </p>
+      ) : (
+        <Invite code={code} pin={pin.value} />
+      )}
 
       <section aria-labelledby="devices">
         <h2 id="devices" className="mb-3 font-semibold text-white">
@@ -128,6 +161,9 @@ export function Room({ code }: { code: string }) {
                 peer={peer}
                 onFiles={(files) => pick(files, peer.id)}
                 onText={() => setDraft({ clip: { text: '' }, peerId: peer.id })}
+                onVerify={() => setVerifying(peer.id)}
+                onAutoAccept={(on) => void session?.setAutoAccept(peer.id, on)}
+                onForget={() => void session?.forgetDevice(peer.id)}
               />
             ))}
           </ul>
@@ -146,12 +182,47 @@ export function Room({ code }: { code: string }) {
         />
       )}
 
+      {verifyingPeer && session && (
+        <VerifyDialog
+          peer={verifyingPeer}
+          onResult={(code, matches) => void session.setMatch(verifyingPeer.id, code, matches)}
+          onClose={() => setVerifying(null)}
+        />
+      )}
+
       {items.length > 0 && actions && <ItemList items={items} actions={actions} />}
     </main>
   );
 }
 
-function Invite({ code }: { code: string }) {
+function PinForm({ problem, onSubmit }: { problem: string; onSubmit: (pin: string) => void }) {
+  const [typed, setTyped] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (isPin(typed)) onSubmit(typed);
+  };
+  return (
+    <Notice title="This room needs a PIN">
+      <p role="status">{problem}</p>
+      <form onSubmit={submit} className="mt-4 flex gap-3">
+        <input
+          aria-label="PIN"
+          className={`${textInput} font-mono tracking-widest`}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={8}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        <button type="submit" className={primaryButton} disabled={!isPin(typed)}>
+          Join
+        </button>
+      </form>
+    </Notice>
+  );
+}
+
+function Invite({ code, pin }: { code: string; pin: string | null }) {
   const [copied, setCopied] = useState(false);
   const url = `${location.origin}/#${code}`;
 
@@ -178,6 +249,11 @@ function Invite({ code }: { code: string }) {
         >
           {code}
         </p>
+        {pin && (
+          <p className="mb-3 text-sm text-slate-300">
+            PIN: <span className="font-mono text-white">{pin}</span>
+          </p>
+        )}
         <button type="button" className={quietButton} onClick={() => void copy()}>
           {copied ? 'Copied' : 'Copy link'}
         </button>

@@ -73,12 +73,12 @@ export class Receiver {
   }
 
   /** Takes a channel the peer opened. */
-  receive(peer: PeerInfo, channel: Channel): void {
+  receive(peer: PeerInfo, channel: Channel, mayAutoAccept: () => Promise<boolean>): void {
     // Created before the first await, so no message can arrive unheard.
     const inbox = new Inbox(channel);
     void (async () => {
       const opening = await readOpening(inbox);
-      if (opening.type === 'batch') await this.#onBatch(peer, inbox, opening);
+      if (opening.type === 'batch') await this.#onBatch(peer, inbox, opening, mayAutoAccept);
       else if (opening.kind === 'text') this.#onText(peer, inbox, opening);
       else this.#onFile(peer, inbox, opening);
     })().catch((error) => {
@@ -179,7 +179,12 @@ export class Receiver {
 
   // --- Batches ---------------------------------------------------------------
 
-  async #onBatch(peer: PeerInfo, inbox: Inbox, head: BatchHead): Promise<void> {
+  async #onBatch(
+    peer: PeerInfo,
+    inbox: Inbox,
+    head: BatchHead,
+    mayAutoAccept: () => Promise<boolean>,
+  ): Promise<void> {
     const entries = await readBatch(inbox, head);
     const batch = this.#batches.get(head.id) ?? this.#newBatch(peer, head.id, entries);
     if (
@@ -194,6 +199,9 @@ export class Receiver {
     batch.channel?.close();
     batch.channel = inbox.channel;
     batch.running = batch.running.then(() => this.#runBatch(batch, inbox));
+    if (!batch.paths && (await mayAutoAccept())) {
+      this.answer(head.id, new Map(entries.map((_, index) => [index, null])));
+    }
   }
 
   #newBatch(peer: PeerInfo, id: string, entries: BatchEntry[]): IncomingBatch | null {

@@ -1,17 +1,28 @@
 import { MAX_TEXT_BYTES, type PeerInfo, safePath } from '@localsync/protocol';
+import type { Introduction } from '@localsync/protocol/identity';
 import { cancelled, Item, type ItemView } from './items.ts';
-import { type LinkSignal, PeerLink } from './peerLink.ts';
+import { type LinkSignal, PeerLink, type Self } from './peerLink.ts';
 import type { Picked } from './picking.ts';
 import { type Chosen, Receiver } from './receiving.ts';
 import { Slots, sendBatch, sendText } from './sending.ts';
 import { type RoomStatus, Signaling } from './signaling.ts';
+import { type TrustedDevice, trustStore } from './trust.ts';
 
-export type PeerState = 'connecting' | 'connected' | 'blocked';
+export type PeerState =
+  | 'connecting'
+  | 'connected'
+  | 'blocked'
+  /** A person saw two different numbers. Never connected again in this room. */
+  | 'rejected';
 
 export interface PeerView {
   id: string;
   name: string;
   state: PeerState;
+  /** The number to compare. Missing until the other device has proved its key. */
+  code?: string;
+  /** Set when a person has verified this device before. */
+  trusted?: { autoAccept: boolean };
 }
 
 export interface Snapshot {
@@ -27,10 +38,15 @@ interface PeerEntry {
   link: PeerLink | null;
   attempts: number;
   retry?: ReturnType<typeof setTimeout>;
+  /** Belongs to the current link only. */
+  introduction: Introduction | null;
+  trusted: TrustedDevice | null;
 }
 
 const MAX_PARALLEL_SENDS = 3;
 const PUBLISH_MS = 60;
+/** A file offer can arrive just before the other device has proved its key. */
+const INTRODUCTION_WAIT_MS = 5000;
 
 /** Everything that happens inside one room. The UI reads snapshots and calls methods. */
 export class Session {
@@ -45,6 +61,9 @@ export class Session {
   readonly #listeners = new Set<() => void>();
   readonly #waiting = new Set<() => void>();
   readonly #slots = new Slots(MAX_PARALLEL_SENDS);
+  /** Kept apart from the peers, so that leaving and returning changes nothing. */
+  readonly #rejected = new Set<string>();
+  readonly #self: Self;
   #me = '';
   #room: RoomStatus = 'connecting';
   #snapshot: Snapshot = { room: 'connecting', peers: [], items: [] };
@@ -52,10 +71,17 @@ export class Session {
   #left = false;
   #wakeLock: Promise<WakeLockSentinel | null> | null = null;
 
-  constructor(code: string, name: string) {
+  constructor(code: string, name: string, pin: string | null) {
+    this.#self = { name, identity: trustStore().then((store) => store.identity()) };
     this.#signaling = new Signaling(
       code,
-      { t: 'hello', secret: tabSecret(), name, instance: crypto.randomUUID() },
+      {
+        t: 'hello',
+        secret: tabSecret(),
+        name,
+        instance: crypto.randomUUID(),
+        ...(pin ? { pin } : {}),
+      },
       {
         onStatus: (status) => {
           this.#room = status;
@@ -131,6 +157,49 @@ export class Session {
     return true;
   }
 
+  /**
+   * Records what a person saw when comparing the numbers on both screens.
+   *
+   * `code` is the number they saw. If the connection was replaced while they
+   * were looking, the answer says nothing about the new one.
+   */
+  async setMatch(peerId: string, code: string, matches: boolean): Promise<void> {
+    const peer = this.#peers.get(peerId);
+    if (peer?.introduction?.code !== code) return;
+    if (!matches) {
+      peer.state = 'rejected';
+      this.#rejected.add(peerId);
+      clearTimeout(peer.retry);
+      peer.link?.close();
+      this.#dropLink(peer);
+      for (const { id, view } of [...this.#items]) if (view.peerId === peerId) this.cancel(id);
+      this.#changed();
+      return;
+    }
+    const { key, name, pairCode } = peer.introduction;
+    await this.#saveTrust(peer, { key, name, room: pairCode, autoAccept: false });
+  }
+
+  async setAutoAccept(peerId: string, autoAccept: boolean): Promise<void> {
+    const peer = this.#peers.get(peerId);
+    if (peer?.trusted) await this.#saveTrust(peer, { ...peer.trusted, autoAccept });
+  }
+
+  async forgetDevice(peerId: string): Promise<void> {
+    const peer = this.#peers.get(peerId);
+    if (!peer?.trusted) return;
+    await (await trustStore()).forget(peer.trusted.key);
+    peer.trusted = null;
+    this.#changed();
+  }
+
+  async #saveTrust(peer: PeerEntry, device: TrustedDevice): Promise<void> {
+    await (await trustStore()).save(device);
+    // The link may have been replaced meanwhile, perhaps by another device.
+    if (peer.introduction?.key === device.key) peer.trusted = device;
+    this.#changed();
+  }
+
   answer(id: string, chosen: Chosen): void {
     this.#receiver.answer(id, chosen);
   }
@@ -186,9 +255,11 @@ export class Session {
     const entry: PeerEntry = {
       info,
       present: true,
-      state: 'connecting',
+      state: this.#rejected.has(info.id) ? 'rejected' : 'connecting',
       link: null,
       attempts: 0,
+      introduction: null,
+      trusted: null,
     };
     this.#peers.set(info.id, entry);
     this.#connect(entry);
@@ -211,7 +282,8 @@ export class Session {
 
   /** Exactly one side starts each connection, so offers can never collide. */
   #connect(peer: PeerEntry): void {
-    if (this.#left || !peer.present || this.#me >= peer.info.id) return;
+    if (this.#left || !peer.present || peer.state === 'rejected') return;
+    if (this.#me >= peer.info.id) return;
     clearTimeout(peer.retry);
     peer.link?.close();
     peer.link = this.#newLink(peer, crypto.randomUUID(), true);
@@ -220,8 +292,9 @@ export class Session {
   #newLink(peer: PeerEntry, id: string, initiator: boolean): PeerLink {
     const send = (data: LinkSignal) =>
       this.#signaling.send({ t: 'signal', to: peer.info.id, data });
+    this.#dropLink(peer);
 
-    const link = new PeerLink(id, initiator, {
+    const link = new PeerLink(id, initiator, this.#self, {
       send,
       onConnected: () => {
         peer.state = 'connected';
@@ -230,7 +303,7 @@ export class Session {
       },
       onDead: (reason) => {
         if (peer.link !== link) return;
-        peer.link = null;
+        this.#dropLink(peer);
         peer.state = reason === 'timeout' ? 'blocked' : 'connecting';
         send({ link: id, kind: 'dead' });
         if (peer.present) {
@@ -242,14 +315,48 @@ export class Session {
         }
         this.#changed();
       },
-      onFileChannel: (channel) => this.#receiver.receive(peer.info, channel),
+      onFileChannel: (channel) =>
+        this.#receiver.receive(peer.info, channel, () => this.#mayAutoAccept(peer, link)),
+      onIntroduced: (introduction) => void this.#onIntroduced(peer, link, introduction),
     });
     return link;
   }
 
+  /** What was proved about a peer holds only for the link that proved it. */
+  #dropLink(peer: PeerEntry): void {
+    peer.link = null;
+    peer.introduction = null;
+    peer.trusted = null;
+  }
+
+  async #onIntroduced(peer: PeerEntry, link: PeerLink, introduction: Introduction): Promise<void> {
+    const store = await trustStore();
+    const known = await store.device(introduction.key);
+    if (peer.link !== link) return;
+    peer.introduction = introduction;
+    // This name came over the checked connection, not from the server.
+    peer.info = { ...peer.info, name: introduction.name };
+    peer.trusted = known ?? null;
+    this.#changed();
+    if (known && known.name !== introduction.name) {
+      await this.#saveTrust(peer, { ...known, name: introduction.name });
+    }
+  }
+
+  async #mayAutoAccept(peer: PeerEntry, link: PeerLink): Promise<boolean> {
+    const deadline = Date.now() + INTRODUCTION_WAIT_MS;
+    while (peer.link === link && !peer.introduction && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (peer.link !== link || !peer.introduction) return false;
+    // Read again, because another tab may have changed it.
+    const device = await (await trustStore()).device(peer.introduction.key);
+    return device?.autoAccept === true && peer.link === link;
+  }
+
   #onSignal(from: string, signal: LinkSignal): void {
     const peer = this.#peers.get(from);
-    if (!peer || typeof signal?.link !== 'string') return;
+    if (!peer || peer.state === 'rejected' || typeof signal?.link !== 'string') return;
     if (signal.kind === 'offer') {
       if (this.#me < from) return;
       peer.link?.close();
@@ -285,10 +392,12 @@ export class Session {
       this.#publishTimer = undefined;
       this.#snapshot = {
         room: this.#room,
-        peers: [...this.#peers.values()].map(({ info, state }) => ({
+        peers: [...this.#peers.values()].map(({ info, state, introduction, trusted }) => ({
           id: info.id,
           name: info.name,
           state,
+          ...(introduction ? { code: introduction.code } : {}),
+          ...(trusted ? { trusted: { autoAccept: trusted.autoAccept } } : {}),
         })),
         items: this.#items.map((item) => item.snapshot()),
       };

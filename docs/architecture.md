@@ -36,6 +36,34 @@ The member with the smaller id always starts the connection, so two offers can
 never collide. A connection is never repaired: when it dies, a new one with a
 new id replaces it, and late messages for the old one are ignored.
 
+## Identity
+
+Each browser has a P-256 key pair whose private key cannot be exported. When a
+connection opens, both sides run `introduce` on it (`identity.ts`):
+
+```
+initiator                      responder
+hash(key, nonce, name) ──►
+                       ◄──     key, nonce, name
+key, nonce, name, proof ─►
+                       ◄──     proof
+```
+
+- Everything is computed over the certificate fingerprints that each side sees.
+  A server that inserts itself has to change those, so the results differ.
+- The six-digit number comes from both nonces. The first message fixes one of
+  them before the other is known, so an attacker gets one blind guess in a
+  million, not a search.
+- The proof is a hash keyed with the shared secret of the two key pairs. It shows
+  that a remembered device is really there, without comparing numbers again.
+- Trust belongs to one connection. A new connection has to prove itself again.
+- A person's answer counts only for the number that was on the screen.
+- The same shared secret gives a room code that only this pair can compute. That
+  room exists on demand, so remembered devices need no scan.
+
+A room PIN is checked by the room. It keeps out people who learn the code, not
+the server. After ten wrong tries the room refuses everyone new for a minute.
+
 ## Transfers
 
 A selection of files is one batch. A batch channel asks for consent and stays
