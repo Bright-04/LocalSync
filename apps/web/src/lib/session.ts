@@ -1,5 +1,6 @@
 import { MAX_TEXT_BYTES, type PeerInfo, safePath } from '@localsync/protocol';
 import type { Introduction } from '@localsync/protocol/identity';
+import { record } from './history.ts';
 import { cancelled, Item, type ItemView } from './items.ts';
 import { type LinkSignal, PeerLink, type Self } from './peerLink.ts';
 import type { Picked } from './picking.ts';
@@ -17,15 +18,28 @@ export type PeerState =
 
 export interface PeerView {
   id: string;
+  /** Changes when the other page is reloaded. */
+  instance: string;
   name: string;
   state: PeerState;
   /** The number to compare. Missing until the other device has proved its key. */
   code?: string;
   /** Set when a person has verified this device before. */
   trusted?: { autoAccept: boolean };
+  /** Why a share link gives nothing. */
+  refused?: 'proof' | 'person';
+}
+
+/** Makes a room one-way: the host gives files to guests who have the link. */
+export interface ShareRole {
+  secret: string;
+  /** Null for the host. Guests never connect to each other. */
+  hostId: string | null;
 }
 
 export interface Snapshot {
+  /** This device's id in the room. Empty until the room answers. */
+  me: string;
   room: RoomStatus;
   peers: PeerView[];
   items: ItemView[];
@@ -41,6 +55,7 @@ interface PeerEntry {
   /** Belongs to the current link only. */
   introduction: Introduction | null;
   trusted: TrustedDevice | null;
+  refused?: 'proof' | 'person';
 }
 
 const MAX_PARALLEL_SENDS = 3;
@@ -64,15 +79,22 @@ export class Session {
   /** Kept apart from the peers, so that leaving and returning changes nothing. */
   readonly #rejected = new Set<string>();
   readonly #self: Self;
+  readonly #role: ShareRole | null;
+  readonly #recorded = new WeakSet<Item>();
   #me = '';
   #room: RoomStatus = 'connecting';
-  #snapshot: Snapshot = { room: 'connecting', peers: [], items: [] };
+  #snapshot: Snapshot = { me: '', room: 'connecting', peers: [], items: [] };
   #publishTimer: ReturnType<typeof setTimeout> | undefined;
   #left = false;
   #wakeLock: Promise<WakeLockSentinel | null> | null = null;
 
-  constructor(code: string, name: string, pin: string | null) {
-    this.#self = { name, identity: trustStore().then((store) => store.identity()) };
+  constructor(code: string, name: string, pin: string | null, role: ShareRole | null = null) {
+    this.#role = role;
+    this.#self = {
+      name,
+      identity: trustStore().then((store) => store.identity()),
+      ...(role ? { sharedSecret: role.secret } : {}),
+    };
     this.#signaling = new Signaling(
       code,
       {
@@ -94,6 +116,7 @@ export class Session {
               const present = new Set(message.peers.map((peer) => peer.id));
               for (const id of [...this.#peers.keys()]) if (!present.has(id)) this.#peerLeft(id);
               for (const peer of message.peers) this.#peerJoined(peer);
+              this.#changed();
               break;
             }
             case 'joined':
@@ -221,6 +244,15 @@ export class Session {
     this.#changed();
   }
 
+  /** Tells a guest that this person does not want to share with them. */
+  turnAway(peerId: string): void {
+    this.#peers.get(peerId)?.link?.turnAway();
+  }
+
+  photos(id: string): Promise<File[]> {
+    return this.#receiver.photos(id);
+  }
+
   saveFile(id: string, index: number): void {
     void this.#receiver.saveFile(id, index);
   }
@@ -241,6 +273,7 @@ export class Session {
   // --- Peers ---------------------------------------------------------------
 
   #peerJoined(info: PeerInfo): void {
+    if (this.#role?.hostId && this.#role.hostId !== info.id) return;
     const known = this.#peers.get(info.id);
     if (known && known.info.instance === info.instance) {
       known.present = true;
@@ -316,8 +349,16 @@ export class Session {
         this.#changed();
       },
       onFileChannel: (channel) =>
-        this.#receiver.receive(peer.info, channel, () => this.#mayAutoAccept(peer, link)),
+        this.#receiver.receive(peer.info, channel, {
+          admit: () => this.#mayReceive(peer, link),
+          autoAccept: () => this.#mayAutoAccept(peer, link),
+        }),
       onIntroduced: (introduction) => void this.#onIntroduced(peer, link, introduction),
+      onRefused: (by) => {
+        if (peer.link !== link || !this.#role) return;
+        peer.refused = by;
+        this.#changed();
+      },
     });
     return link;
   }
@@ -343,14 +384,25 @@ export class Session {
     }
   }
 
-  async #mayAutoAccept(peer: PeerEntry, link: PeerLink): Promise<boolean> {
+  async #mayReceive(peer: PeerEntry, link: PeerLink): Promise<boolean> {
+    if (!this.#role) return true;
+    // A host only gives. A guest takes only from a host that knows the secret.
+    return this.#role.hostId !== null && (await this.#introduced(peer, link)) !== null;
+  }
+
+  async #introduced(peer: PeerEntry, link: PeerLink): Promise<Introduction | null> {
     const deadline = Date.now() + INTRODUCTION_WAIT_MS;
     while (peer.link === link && !peer.introduction && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    if (peer.link !== link || !peer.introduction) return false;
+    return peer.link === link ? peer.introduction : null;
+  }
+
+  async #mayAutoAccept(peer: PeerEntry, link: PeerLink): Promise<boolean> {
+    const introduction = await this.#introduced(peer, link);
+    if (!introduction) return false;
     // Read again, because another tab may have changed it.
-    const device = await (await trustStore()).device(peer.introduction.key);
+    const device = await (await trustStore()).device(introduction.key);
     return device?.autoAccept === true && peer.link === link;
   }
 
@@ -369,8 +421,10 @@ export class Session {
   #linkTo = async (peerId: string, signal: AbortSignal): Promise<PeerLink> => {
     for (;;) {
       if (signal.aborted) throw cancelled();
-      const link = this.#peers.get(peerId)?.link;
-      if (link?.connected) return link;
+      const peer = this.#peers.get(peerId);
+      // A guest who reloads with a wrong link must not get the rest.
+      const known = !this.#role || peer?.introduction;
+      if (peer?.link?.connected && known) return peer.link;
       await new Promise<void>((resolve) => {
         const wake = () => {
           this.#waiting.delete(wake);
@@ -388,16 +442,24 @@ export class Session {
   #changed(): void {
     for (const wake of [...this.#waiting]) wake();
     if (this.#left) return;
+    for (const item of this.#items) {
+      if (!item.finished || this.#recorded.has(item)) continue;
+      this.#recorded.add(item);
+      record(item.snapshot());
+    }
     this.#publishTimer ??= setTimeout(() => {
       this.#publishTimer = undefined;
       this.#snapshot = {
+        me: this.#me,
         room: this.#room,
-        peers: [...this.#peers.values()].map(({ info, state, introduction, trusted }) => ({
+        peers: [...this.#peers.values()].map(({ info, state, introduction, trusted, refused }) => ({
           id: info.id,
+          instance: info.instance,
           name: info.name,
           state,
           ...(introduction ? { code: introduction.code } : {}),
           ...(trusted ? { trusted: { autoAccept: trusted.autoAccept } } : {}),
+          ...(refused ? { refused } : {}),
         })),
         items: this.#items.map((item) => item.snapshot()),
       };

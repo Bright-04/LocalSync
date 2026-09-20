@@ -29,6 +29,10 @@ the QR code with the other device, and send. Nothing to install, no account.
 | Remembered devices, which connect again without a code | Works |
 | Accepting files automatically from a verified device | Works, off by default |
 | Rooms with a PIN | Works |
+| Sharing by link, with optional approval of each download | Works while the page stays open |
+| Saving straight into a chosen folder | Works in Chromium browsers |
+| Saving received photos and videos to Photos | Tested only with a simulated share sheet |
+| History of transfers, kept in the browser | Works, can be turned off |
 
 ## Limits
 
@@ -42,6 +46,9 @@ the QR code with the other device, and send. Nothing to install, no account.
   and compare the numbers to rule that out. You need to do it once per device.
 - Remembered devices live in the browser. Clearing its data forgets them, and
   Safari does so by itself after seven days without a visit.
+- Whoever has a share link can use it, so treat it like the files themselves.
+  "Ask me before each download" limits that. Closing the page ends the link.
+- Up to 7 people can use one share link at the same time.
 - Every device you connect to directly can recognise this browser again later.
 - Anyone with the room code can join. Files need your consent. Text up to 1 MB
   appears at once; it is only displayed, never run.

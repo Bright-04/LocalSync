@@ -17,11 +17,20 @@ import {
   uniquePath,
   zipFrame,
 } from '@localsync/protocol';
-import { Item, messageOf } from './items.ts';
+import { chosenFolder, createFolderSink } from './folder.ts';
+import { baseName, Item, messageOf } from './items.ts';
+import { mediaType } from './photos.ts';
 import { createMemorySink, createSink, type FileSink } from './storage.ts';
 
 /** Files the person wants, by position, with the new name or null to keep it. */
 export type Chosen = ReadonlyMap<number, string | null>;
+
+/** Decides about a peer. Both may wait until it has proved who it is. */
+export interface Policy {
+  /** Whether this peer may send anything at all. */
+  admit: () => Promise<boolean>;
+  autoAccept: () => Promise<boolean>;
+}
 
 /** One text or file on its way in. Survives lost connections. */
 interface Part {
@@ -51,6 +60,10 @@ interface IncomingBatch {
   channel: Channel | null;
   running: Promise<void>;
   zipUrl?: string;
+  /** Where the files go. Null means the browser's downloads. */
+  folder: FileSystemDirectoryHandle | null;
+  /** Names already used in that folder by this batch. */
+  taken: Set<string>;
 }
 
 const MAX_UNANSWERED = 50;
@@ -73,12 +86,13 @@ export class Receiver {
   }
 
   /** Takes a channel the peer opened. */
-  receive(peer: PeerInfo, channel: Channel, mayAutoAccept: () => Promise<boolean>): void {
+  receive(peer: PeerInfo, channel: Channel, { admit, autoAccept }: Policy): void {
     // Created before the first await, so no message can arrive unheard.
     const inbox = new Inbox(channel);
     void (async () => {
       const opening = await readOpening(inbox);
-      if (opening.type === 'batch') await this.#onBatch(peer, inbox, opening, mayAutoAccept);
+      if (!(await admit())) channel.send(encode({ type: 'decline' }));
+      else if (opening.type === 'batch') await this.#onBatch(peer, inbox, opening, autoAccept);
       else if (opening.kind === 'text') this.#onText(peer, inbox, opening);
       else this.#onFile(peer, inbox, opening);
     })().catch((error) => {
@@ -104,6 +118,8 @@ export class Receiver {
         batch.item.updateFile(index, { path });
       }
       batch.item.choose([...batch.paths.keys()], false);
+      batch.folder = chosenFolder();
+      if (batch.folder) batch.item.update({ savedTo: batch.folder.name });
     }
     batch.answer(chosen.size > 0);
   }
@@ -147,6 +163,18 @@ export class Receiver {
     save(batch.zipUrl, zipName([...(batch.paths?.values() ?? [])]));
   }
 
+  /** The received photos and videos, ready for the phone's share sheet. */
+  async photos(id: string): Promise<File[]> {
+    const files: File[] = [];
+    for (const [index, part] of this.#batches.get(id)?.parts ?? []) {
+      const { path, state } = this.#batches.get(id)?.item.file(index) ?? {};
+      const type = mediaType(path ?? '');
+      if (!path || !type || state !== 'done' || !part.sink) continue;
+      files.push(new File([await part.sink.result()], baseName(path), { type }));
+    }
+    return files;
+  }
+
   /** Frees the storage of a cancelled item, except for files that are complete. */
   stop(id: string): void {
     const text = this.#texts.get(id);
@@ -183,7 +211,7 @@ export class Receiver {
     peer: PeerInfo,
     inbox: Inbox,
     head: BatchHead,
-    mayAutoAccept: () => Promise<boolean>,
+    autoAccept: () => Promise<boolean>,
   ): Promise<void> {
     const entries = await readBatch(inbox, head);
     const batch = this.#batches.get(head.id) ?? this.#newBatch(peer, head.id, entries);
@@ -199,7 +227,7 @@ export class Receiver {
     batch.channel?.close();
     batch.channel = inbox.channel;
     batch.running = batch.running.then(() => this.#runBatch(batch, inbox));
-    if (!batch.paths && (await mayAutoAccept())) {
+    if (!batch.paths && (await autoAccept())) {
       this.answer(head.id, new Map(entries.map((_, index) => [index, null])));
     }
   }
@@ -227,6 +255,8 @@ export class Receiver {
       parts: new Map(),
       channel: null,
       running: Promise.resolve(),
+      folder: null,
+      taken: new Set(),
     };
     this.#batches.set(id, batch);
     this.#onItem(item);
@@ -331,14 +361,15 @@ export class Receiver {
     try {
       const again = item.file(index).state === 'done';
       if (!again) item.updateFile(index, { state: 'active' });
-      part.sink ??= await createSink(`${item.id}-${index}`, offer.size);
+      part.sink ??= await openSink(batch, index, offer.size);
       await store(part, inbox, offer, item.abort.signal, (bytes) => {
         item.updateFile(index, { bytes });
       });
       if (again || item.finished) return;
 
       item.updateFile(index, { state: 'done' });
-      if (!savesAsZip(batch)) this.#autoSave(this.saveFile(item.id, index));
+      const inFolder = batch.folder && !item.file(index).downloaded;
+      if (!inFolder && !savesAsZip(batch)) this.#autoSave(this.saveFile(item.id, index));
       const chosen = [...(batch.paths?.keys() ?? [])];
       if (chosen.every((i) => item.file(i).state === 'done')) this.#finishBatch(batch);
     } catch (error) {
@@ -463,8 +494,24 @@ async function store(
   );
 }
 
-function savesAsZip({ paths }: IncomingBatch): boolean {
-  if (!paths) return false;
+async function openSink(batch: IncomingBatch, index: number, size: number): Promise<FileSink> {
+  const { item, folder, taken } = batch;
+  if (folder) {
+    try {
+      const sink = await createFolderSink(folder, item.file(index).path, taken);
+      item.updateFile(index, { path: sink.path });
+      return sink;
+    } catch (error) {
+      // Some names are not allowed there, or the folder is gone.
+      console.warn('Could not write to the folder, downloading instead', error);
+      item.updateFile(index, { downloaded: true });
+    }
+  }
+  return createSink(`${item.id}-${index}`, size);
+}
+
+function savesAsZip({ paths, folder }: IncomingBatch): boolean {
+  if (!paths || folder) return false;
   return paths.size > MAX_LOOSE_FILES || [...paths.values()].some((path) => path.includes('/'));
 }
 
@@ -473,10 +520,6 @@ function zipName(paths: string[]): string {
   const folders = new Set(paths.map((path) => path.slice(0, path.indexOf('/') + 1)));
   const [folder] = folders;
   return folders.size === 1 && folder ? `${folder.slice(0, -1)}.zip` : 'LocalSync files.zip';
-}
-
-export function baseName(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
 }
 
 export function save(url: string, name: string): void {

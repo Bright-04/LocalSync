@@ -1,8 +1,9 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { formatBytes, formatDuration } from '../lib/format.ts';
-import { type FileView, type ItemView, isFinished } from '../lib/items.ts';
-import { extensionOf, labelOf } from '../lib/languages.ts';
-import { baseName, type Chosen } from '../lib/receiving.ts';
+import { type FileView, type ItemView, isFinished, titleOf } from '../lib/items.ts';
+import { extensionOf } from '../lib/languages.ts';
+import { canSharePhotos, mediaType } from '../lib/photos.ts';
+import type { Chosen } from '../lib/receiving.ts';
 import { ChooseFiles } from './ChooseFiles.tsx';
 import { LongList } from './LongList.tsx';
 import { quietButton } from './styles.ts';
@@ -14,6 +15,8 @@ export interface ItemActions {
   remove: (id: string) => void;
   saveFile: (id: string, index: number) => void;
   saveZip: (id: string) => void;
+  /** Rejects with an error that can be shown. */
+  sharePhotos: (id: string) => Promise<void>;
 }
 
 export function ItemList({ items, actions }: { items: ItemView[]; actions: ItemActions }) {
@@ -58,7 +61,11 @@ const ItemCard = memo(function ItemCard({
   const asking = receiving && state === 'offered';
   const percent = percentOf(item);
   const title = titleOf(item);
-  const received = receiving ? files.filter((file) => file.state === 'done').length : 0;
+  const done = receiving ? files.filter((file) => file.state === 'done') : [];
+  // In a chosen folder they are already where they belong.
+  const received = item.savedTo ? 0 : done.length;
+  const hasPhotos = canSharePhotos && done.some(({ path }) => mediaType(path));
+  const [problem, setProblem] = useState<string | null>(null);
 
   return (
     <li className="rounded-2xl border border-white/10 bg-white/5 p-5" data-state={state}>
@@ -79,6 +86,18 @@ const ItemCard = memo(function ItemCard({
 
         {!asking && (
           <div className="flex flex-wrap gap-2">
+            {isFinished(state) && hasPhotos && (
+              <button
+                type="button"
+                className={quietButton}
+                onClick={() => {
+                  setProblem(null);
+                  actions.sharePhotos(id).catch((error: Error) => setProblem(error.message));
+                }}
+              >
+                Save to Photos
+              </button>
+            )}
             {received === 1 && files.length === 1 && (
               <button type="button" className={quietButton} onClick={() => actions.saveFile(id, 0)}>
                 Save again
@@ -101,6 +120,12 @@ const ItemCard = memo(function ItemCard({
           </div>
         )}
       </div>
+
+      {problem && (
+        <p role="alert" className="mt-3 text-sm text-rose-400">
+          {problem}
+        </p>
+      )}
 
       {asking && <ChooseFiles files={files} onAnswer={(chosen) => actions.answer(id, chosen)} />}
 
@@ -139,7 +164,7 @@ const ItemCard = memo(function ItemCard({
                     {file.path}
                   </span>
                   <span className="shrink-0 text-xs text-slate-400">{fileStatus(file, state)}</span>
-                  {receiving && file.state === 'done' && (
+                  {received > 0 && file.state === 'done' && (
                     <button
                       type="button"
                       aria-label={`Save ${file.path}`}
@@ -158,15 +183,6 @@ const ItemCard = memo(function ItemCard({
     </li>
   );
 });
-
-function titleOf({ files, text }: ItemView): string {
-  if (text) return labelOf(text.language) ?? 'Text';
-  const first = files[0]?.path ?? '';
-  if (files.length === 1) return baseName(first);
-  const folder = first.slice(0, first.indexOf('/') + 1);
-  if (folder && files.every(({ path }) => path.startsWith(folder))) return folder.slice(0, -1);
-  return `${baseName(first)} and ${(files.length - 1).toLocaleString()} more`;
-}
 
 function percentOf({ size, bytes, state }: ItemView): number {
   if (size > 0) return Math.floor((bytes / size) * 100);
@@ -202,6 +218,11 @@ function describe(item: ItemView, percent: number): string {
       if (item.text) return sending ? 'Delivered' : 'Received';
       const skipped = item.files.filter(({ state }) => state === 'skipped').length;
       const note = skipped > 0 ? `, ${skipped.toLocaleString()} not wanted` : '';
+      if (item.savedTo) {
+        const elsewhere = item.files.filter(({ downloaded }) => downloaded).length;
+        const rest = elsewhere > 0 ? `, ${elsewhere.toLocaleString()} in your downloads` : '';
+        return `Verified and saved to ${item.savedTo}${rest}${note}`;
+      }
       return `${sending ? 'Delivered' : 'Received'} and verified${note}`;
     }
     case 'declined':

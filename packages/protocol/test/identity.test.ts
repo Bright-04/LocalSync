@@ -11,18 +11,24 @@ interface Side {
   identity: Identity;
   local: string;
   remote: string;
+  sharedSecret?: string;
 }
 
 /** Runs both sides. `tamper` changes what the initiator sends. */
 async function meet(initiator: Side, responder: Side, tamper?: Tamper) {
   const [a, b] = channelPair(tamper);
-  const side = async (channel: typeof a, { identity, local, remote }: Side, first: boolean) => {
+  const side = async (
+    channel: typeof a,
+    { identity, local, remote, sharedSecret }: Side,
+    first: boolean,
+  ) => {
     try {
       return await introduce(new Inbox(channel), identity, {
         initiator: first,
         localFingerprint: local,
         remoteFingerprint: remote,
         name: first ? 'Laptop' : 'Phone',
+        ...(sharedSecret ? { sharedSecret } : {}),
       });
     } finally {
       channel.close();
@@ -43,6 +49,29 @@ function value<T>(result: PromiseSettledResult<T>): T {
 }
 
 describe('introduce', () => {
+  it('needs the same shared secret on both sides, and both learn when it differs', async () => {
+    const link = (atAlice?: string, atBob?: string) =>
+      meet(
+        {
+          identity: alice,
+          local: 'fp-a',
+          remote: 'fp-b',
+          ...(atAlice && { sharedSecret: atAlice }),
+        },
+        { identity: bob, local: 'fp-b', remote: 'fp-a', ...(atBob && { sharedSecret: atBob }) },
+      );
+    expect((await link('s1', 's1')).map(({ status }) => status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+    ]);
+    for (const [a, b] of [['s1', 's2'], ['s1'], [undefined, 's2']]) {
+      for (const result of await link(a, b)) {
+        // Not `closed`, which would only make a page try again.
+        expect(result).toMatchObject({ status: 'rejected', reason: { code: 'protocol' } });
+      }
+    }
+  });
+
   it('gives both sides the same code, and the other name and key', async () => {
     const [atAlice, atBob] = (await honest()).map(value);
     expect(atAlice?.code).toMatch(/^\d{6}$/);

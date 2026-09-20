@@ -35,6 +35,11 @@ export interface Connection {
   localFingerprint: string;
   remoteFingerprint: string;
   name: string;
+  /**
+   * Known to both sides beforehand, for example from a link. The introduction
+   * fails unless both have the same one. Must be too long to guess.
+   */
+  sharedSecret?: string;
 }
 
 export interface Introduction {
@@ -92,6 +97,7 @@ export async function introduce(
     'transcript',
     ...(initiator ? [local, remote] : [remote, local]),
     ...[first, second].flatMap(({ key, nonce: value, name }) => [key, value, name]),
+    ...(connection.sharedSecret ? [connection.sharedSecret] : []),
   );
 
   const secret = await sharedSecret(identity, theirs.key);
@@ -101,7 +107,11 @@ export async function introduce(
     say({ ...mine, proof: await proof(true) });
     if (text(await read(inbox), 'proof') !== (await proof(false))) throw refused();
   } else {
-    if (text(reply, 'proof') !== (await proof(true))) throw refused();
+    if (text(reply, 'proof') !== (await proof(true))) {
+      // Without an answer, the other side could not tell this from a lost connection.
+      say({});
+      throw refused();
+    }
     say({ proof: await proof(false) });
   }
 

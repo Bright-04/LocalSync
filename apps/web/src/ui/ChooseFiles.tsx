@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatBytes } from '../lib/format.ts';
-import type { ItemView } from '../lib/items.ts';
-import { baseName, type Chosen } from '../lib/receiving.ts';
+import { baseName, type ItemView } from '../lib/items.ts';
+import type { Chosen } from '../lib/receiving.ts';
 import { LongList } from './LongList.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
 

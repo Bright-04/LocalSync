@@ -1,11 +1,10 @@
 import { MAX_BATCH_FILES } from '@localsync/protocol';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type Clip, clipFrom, readClipboard } from '../lib/clipboard.ts';
-import { formatBytes } from '../lib/format.ts';
 import { languageOptions } from '../lib/languages.ts';
-import { canPickFolders, type Picked, pickedFrom } from '../lib/picking.ts';
+import type { Picked } from '../lib/picking.ts';
 import type { PeerView } from '../lib/session.ts';
-import { LongList } from './LongList.tsx';
+import { Selection } from './Selection.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
 
 interface Props {
@@ -169,74 +168,5 @@ export function Composer({
         </div>
       </form>
     </dialog>
-  );
-}
-
-function Selection({ files, onChange }: { files: Picked[]; onChange: (files: Picked[]) => void }) {
-  const filesInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
-  const total = files.reduce((sum, { file }) => sum + file.size, 0);
-  const add = (input: HTMLInputElement) => {
-    onChange([...files, ...pickedFrom(input.files ?? [])]);
-    input.value = '';
-  };
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-400">
-        {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} ·{' '}
-        {formatBytes(total)}
-      </p>
-      <LongList items={files}>
-        {({ path, file }, index) => (
-          <li className="flex items-center gap-3 py-2">
-            <span className="min-w-0 flex-1 truncate" title={path}>
-              {path}
-            </span>
-            <span className="shrink-0 text-xs text-slate-400">{formatBytes(file.size)}</span>
-            <button
-              type="button"
-              aria-label={`Remove ${path}`}
-              className="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-300 hover:bg-white/10"
-              onClick={() => onChange(files.filter((_, i) => i !== index))}
-            >
-              Remove
-            </button>
-          </li>
-        )}
-      </LongList>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={quietButton} onClick={() => filesInput.current?.click()}>
-          Add files
-        </button>
-        {canPickFolders && (
-          <button
-            type="button"
-            className={quietButton}
-            onClick={() => folderInput.current?.click()}
-          >
-            Add folder
-          </button>
-        )}
-      </div>
-      <input
-        ref={filesInput}
-        type="file"
-        multiple
-        hidden
-        aria-label="More files"
-        onChange={(event) => add(event.target)}
-      />
-      <input
-        ref={(input) => {
-          folderInput.current = input;
-          if (input) input.webkitdirectory = true;
-        }}
-        type="file"
-        hidden
-        aria-label="More folders"
-        onChange={(event) => add(event.target)}
-      />
-    </div>
   );
 }

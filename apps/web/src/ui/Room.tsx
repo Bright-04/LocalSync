@@ -1,16 +1,19 @@
 import { isPairCode, isPin } from '@localsync/protocol';
-import { type FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { type Clip, clipFrom } from '../lib/clipboard.ts';
-import { loadName, loadPin, savePin } from '../lib/device.ts';
-import { droppedFrom, type Picked } from '../lib/picking.ts';
-import { Session, type Snapshot } from '../lib/session.ts';
+import { loadPin, savePin } from '../lib/device.ts';
+import type { Picked } from '../lib/picking.ts';
 import type { RoomStatus } from '../lib/signaling.ts';
 import { Composer } from './Composer.tsx';
-import { type ItemActions, ItemList } from './ItemList.tsx';
+import { CopyButton } from './CopyButton.tsx';
+import { ItemList } from './ItemList.tsx';
 import { Notice } from './Notice.tsx';
 import { PeerCard } from './PeerCard.tsx';
 import { QrCode } from './QrCode.tsx';
+import { SaveTo } from './SaveTo.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
+import { useFileDrop } from './useFileDrop.ts';
+import { type Joining, useLeaveWarning, useSession } from './useSession.ts';
 import { VerifyDialog } from './VerifyDialog.tsx';
 
 const ENDED: Partial<Record<RoomStatus, [string, string]>> = {
@@ -25,32 +28,11 @@ const PIN_PROBLEM: Partial<Record<RoomStatus, string>> = {
   'pin-locked': 'Too many wrong tries. Wait a minute, then try again.',
 };
 
-const EMPTY: Snapshot = { room: 'connecting', peers: [], items: [] };
-const noSubscription = () => () => {};
-
 export function Room({ code }: { code: string }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [pin, setPin] = useState({ value: loadPin(code), attempt: 0 });
+  const [joining, setJoining] = useState<Joining>(() => ({ code, pin: loadPin(code) }));
+  const { room, peers, items, session, actions } = useSession(joining);
   const [verifying, setVerifying] = useState<string | null>(null);
-
-  useEffect(() => {
-    const next = new Session(code, loadName(), pin.value);
-    setSession(next);
-    return () => next.leave();
-  }, [code, pin]);
-
-  const { room, peers, items } = useSyncExternalStore(
-    session?.subscribe ?? noSubscription,
-    session?.getSnapshot ?? (() => EMPTY),
-  );
-
-  const busy = items.some(({ state }) => state === 'active' || state === 'interrupted');
-  useEffect(() => {
-    if (!busy) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener('beforeunload', warn);
-    return () => removeEventListener('beforeunload', warn);
-  }, [busy]);
+  useLeaveWarning(items.some(({ state }) => state === 'active' || state === 'interrupted'));
 
   const [draft, setDraft] = useState<{ clip: Clip; peerId?: string } | null>(null);
   const composing = draft !== null;
@@ -67,35 +49,9 @@ export function Room({ code }: { code: string }) {
     return () => removeEventListener('paste', onPaste);
   }, [composing]);
 
-  useEffect(() => {
-    // Without this, a file dropped beside a card would replace the page.
-    const onDragOver = (event: DragEvent) => event.preventDefault();
-    const onDrop = (event: DragEvent) => {
-      event.preventDefault();
-      if (composing || !event.dataTransfer) return;
-      void droppedFrom(event.dataTransfer).then((files) => {
-        if (files.length > 0) setDraft({ clip: { files } });
-      });
-    };
-    addEventListener('dragover', onDragOver);
-    addEventListener('drop', onDrop);
-    return () => {
-      removeEventListener('dragover', onDragOver);
-      removeEventListener('drop', onDrop);
-    };
-  }, [composing]);
-
-  const actions = useMemo<ItemActions | null>(
-    () =>
-      session && {
-        answer: (id, chosen) => session.answer(id, chosen),
-        cancel: (id) => session.cancel(id),
-        remove: (id) => session.remove(id),
-        saveFile: (id, index) => session.saveFile(id, index),
-        saveZip: (id) => session.saveZip(id),
-      },
-    [session],
-  );
+  useFileDrop((files) => {
+    if (!composing) setDraft({ clip: { files } });
+  });
 
   const pick = (files: Picked[], peerId: string) => {
     if (files.length > 0) setDraft({ clip: { files }, peerId });
@@ -108,8 +64,7 @@ export function Room({ code }: { code: string }) {
         problem={pinProblem}
         onSubmit={(value) => {
           savePin(code, value);
-          // The count makes the same PIN count as a new try.
-          setPin({ value, attempt: pin.attempt + 1 });
+          setJoining({ code, pin: value });
         }}
       />
     );
@@ -137,7 +92,7 @@ export function Room({ code }: { code: string }) {
           press Connect beside this device's name.
         </p>
       ) : (
-        <Invite code={code} pin={pin.value} />
+        <Invite code={code} pin={joining.pin ?? null} />
       )}
 
       <section aria-labelledby="devices">
@@ -169,6 +124,8 @@ export function Room({ code }: { code: string }) {
           </ul>
         )}
       </section>
+
+      <SaveTo />
 
       {draft && session && (
         <Composer
@@ -223,18 +180,7 @@ function PinForm({ problem, onSubmit }: { problem: string; onSubmit: (pin: strin
 }
 
 function Invite({ code, pin }: { code: string; pin: string | null }) {
-  const [copied, setCopied] = useState(false);
   const url = `${location.origin}/#${code}`;
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard access was refused; the code is still on screen.
-    }
-  };
 
   return (
     <section className="flex flex-col items-center gap-6 rounded-2xl border border-white/10 bg-white/5 p-6 sm:flex-row">
@@ -254,9 +200,7 @@ function Invite({ code, pin }: { code: string; pin: string | null }) {
             PIN: <span className="font-mono text-white">{pin}</span>
           </p>
         )}
-        <button type="button" className={quietButton} onClick={() => void copy()}>
-          {copied ? 'Copied' : 'Copy link'}
-        </button>
+        <CopyButton text={url} label="Copy link" />
       </div>
     </section>
   );

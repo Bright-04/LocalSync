@@ -1,6 +1,7 @@
 import { CODE_LENGTH, isPin, parseCode } from '@localsync/protocol';
 import { type FormEvent, useState } from 'react';
 import { loadName, saveName, savePin } from '../lib/device.ts';
+import { createRoom } from '../lib/rooms.ts';
 import { RememberedDevices } from './RememberedDevices.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
 
@@ -20,18 +21,11 @@ export function Home() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch('/api/rooms', { method: 'POST', ...(pin ? { body: pin } : {}) });
-      if (response.status === 429) throw new Error('Too many tries. Wait a minute.');
-      if (!response.ok) throw new Error('Could not create a room. Try again.');
-      const { code } = (await response.json()) as { code: string };
+      const code = await createRoom(pin);
       if (pin) savePin(code, pin);
       location.hash = code;
     } catch (cause) {
-      setError(
-        cause instanceof TypeError
-          ? 'No internet connection. It is needed to connect your devices.'
-          : (cause as Error).message,
-      );
+      setError((cause as Error).message);
       setBusy(false);
     }
   };
@@ -102,6 +96,10 @@ export function Home() {
         )}
       </div>
 
+      <a href="#share" className={`${quietButton} block w-full py-3 text-center`}>
+        Share files by link
+      </a>
+
       <form onSubmit={join} className="space-y-2">
         <label htmlFor="code" className="text-sm text-slate-400">
           Or join with a code
@@ -127,6 +125,10 @@ export function Home() {
           {error}
         </p>
       )}
+
+      <a href="#history" className="inline-block text-sm text-slate-400 underline">
+        History
+      </a>
     </main>
   );
 }

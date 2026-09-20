@@ -1,4 +1,5 @@
 import { TransferError } from '@localsync/protocol';
+import { labelOf } from './languages.ts';
 
 export type ItemState =
   /** Sending: the other person has not answered. Receiving: this person has not. */
@@ -18,6 +19,8 @@ export interface FileView {
   bytes: number;
   /** `skipped` files were not chosen by the receiver. */
   state: 'waiting' | 'active' | 'done' | 'skipped' | 'failed';
+  /** The chosen folder could not take this file, so it was downloaded instead. */
+  downloaded?: true;
 }
 
 /** One thing in the list: a text, or a batch of files sent together. */
@@ -34,6 +37,8 @@ export interface ItemView {
   bytesPerSecond: number;
   /** Empty for text. */
   files: readonly FileView[];
+  /** Name of the folder that the files are written to, when the person chose one. */
+  savedTo?: string;
   /** Incoming text has no content until it is complete. */
   text?: { language: string; content: string | null };
 }
@@ -163,4 +168,17 @@ export function messageOf(error: unknown): string {
 
 export function cancelled(): TransferError {
   return new TransferError('cancelled', 'Cancelled.');
+}
+
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+export function titleOf({ files, text }: ItemView): string {
+  if (text) return labelOf(text.language) ?? 'Text';
+  const first = files[0]?.path ?? '';
+  if (files.length === 1) return baseName(first);
+  const folder = first.slice(0, first.indexOf('/') + 1);
+  if (folder && files.every(({ path }) => path.startsWith(folder))) return folder.slice(0, -1);
+  return `${baseName(first)} and ${(files.length - 1).toLocaleString()} more`;
 }

@@ -14,6 +14,8 @@ const BUFFER_HIGH = 4 * 1024 * 1024;
 const BUFFER_LOW = 1024 * 1024;
 const FILE_CHANNEL = 'file';
 const LINK_CHANNEL = 'link';
+/** Sent on the link channel after the introduction. */
+const TURNED_AWAY = 'turned-away';
 
 export type LinkSignal =
   | { link: string; kind: 'offer' | 'answer'; sdp: string }
@@ -28,11 +30,15 @@ export interface LinkHandlers {
   onFileChannel: (channel: Channel) => void;
   /** The other device proved which key it holds. Missing on pages that cannot. */
   onIntroduced: (introduction: Introduction) => void;
+  /** `proof`: it does not know the shared secret. `person`: someone there said no. */
+  onRefused: (by: 'proof' | 'person') => void;
 }
 
 export interface Self {
   identity: Promise<Identity>;
   name: string;
+  /** From a share link. */
+  sharedSecret?: string;
 }
 
 /**
@@ -48,6 +54,8 @@ export class PeerLink {
   #candidates: RTCIceCandidateInit[] | null = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
+  /** Set once the other device is known. */
+  #greeted: Channel | null = null;
 
   constructor(
     readonly id: string,
@@ -121,6 +129,15 @@ export class PeerLink {
     return rtcChannel(dc);
   }
 
+  /** Tells the other person that the answer is no. */
+  turnAway(): void {
+    try {
+      this.#greeted?.send(TURNED_AWAY);
+    } catch {
+      // Already gone.
+    }
+  }
+
   close(): void {
     this.#closed = true;
     this.connected = false;
@@ -155,10 +172,19 @@ export class PeerLink {
         name: self.name,
         localFingerprint: fingerprintOf(this.#pc.localDescription),
         remoteFingerprint: fingerprintOf(this.#pc.remoteDescription),
+        ...(self.sharedSecret ? { sharedSecret: self.sharedSecret } : {}),
       });
-      if (!this.#closed) this.#handlers.onIntroduced(introduction);
+      if (this.#closed) return;
+      this.#greeted = inbox.channel;
+      this.#handlers.onIntroduced(introduction);
+      if ((await inbox.next()) === TURNED_AWAY) this.#handlers.onRefused('person');
     })().catch((error) => {
-      if (!this.#closed) console.warn('Could not identify the other device', error);
+      // After the greeting, the only possible failure is a lost connection.
+      if (this.#closed || this.#greeted) return;
+      console.warn('Could not identify the other device', error);
+      if (error instanceof TransferError && error.code === 'protocol') {
+        this.#handlers.onRefused('proof');
+      }
     });
   }
 

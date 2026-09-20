@@ -64,6 +64,20 @@ key, nonce, name, proof ─►
 A room PIN is checked by the room. It keeps out people who learn the code, not
 the server. After ten wrong tries the room refuses everyone new for a minute.
 
+## Share links
+
+A share link is a room with one host and up to seven guests:
+`#get-<room code>-<host id>-<secret>`. Everything after `#` stays in the browser,
+so the server never learns the secret.
+
+- Both sides mix the secret into the introduction. A guest who only guessed the
+  room code cannot finish it, and neither can a server that inserts itself.
+- The host sends nothing before the introduction has succeeded, and accepts
+  nothing from guests.
+- Guests connect only to the host id in the link, never to each other.
+- A guest who reloads counts as new. An unfinished batch continues instead of
+  being sent a second time.
+
 ## Transfers
 
 A selection of files is one batch. A batch channel asks for consent and stays
@@ -104,6 +118,16 @@ one ZIP, because a page cannot create folders and Chromium drops downloads past
 ten. The ZIP is not compressed: it is a list of headers around the stored files,
 so building it copies nothing.
 
-Received files go to the browser's private storage through one worker, then to
-the downloads folder. Each tab locks its own storage folder, and the next page load
+Where the browser allows it, the person can choose a folder instead. Files are
+then written there directly, folders included, and never replace an existing
+file. A file whose name the browser refuses there is downloaded.
+
+Other received files go to the browser's private storage through one worker, then
+to the downloads folder. Each tab locks its own storage folder, and the next page load
 deletes folders whose tab is gone.
+
+## History
+
+Finished transfers are listed in a database of their own, at most 500, with name,
+size, device and time. The content of a text is never stored. The database is
+apart from the one with the device keys, so changing one never blocks the other.
