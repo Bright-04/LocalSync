@@ -32,9 +32,11 @@ export function Get({ link }: { link: ShareLink }) {
   }
 
   return (
-    <main className="space-y-8">
+    <main className="mx-auto max-w-2xl space-y-6">
       {items.length === 0 && <Waiting host={peers[0]} joined={room === 'open'} />}
-      {items.length > 0 && actions && <ItemList items={items} actions={actions} />}
+      {items.length > 0 && actions && (
+        <ItemList title="Shared with you" items={items} actions={actions} />
+      )}
       <SaveTo />
     </main>
   );

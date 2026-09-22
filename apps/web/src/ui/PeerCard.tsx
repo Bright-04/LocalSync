@@ -1,13 +1,22 @@
+import { BadgeCheck, MonitorSmartphone } from 'lucide-react';
 import { type DragEvent, useRef, useState } from 'react';
 import { droppedFrom, type Picked, pickedFrom } from '../lib/picking.ts';
 import type { PeerView } from '../lib/session.ts';
-import { primaryButton, quietButton } from './styles.ts';
+import { Status, type Tone } from './Status.tsx';
+import { checkbox, checkboxLabel, plainButton, primaryButton, quietButton } from './styles.ts';
 
 const STATUS: Record<PeerView['state'], string> = {
   connected: 'Connected directly',
   connecting: 'Connecting…',
   rejected: 'The numbers did not match. Someone may be in between, so nothing is sent.',
   blocked: 'This network blocks direct connections. Put both devices on the same Wi-Fi.',
+};
+
+const TONE: Record<PeerView['state'], Tone> = {
+  connected: 'success',
+  connecting: 'busy',
+  rejected: 'error',
+  blocked: 'warning',
 };
 
 interface Props {
@@ -34,7 +43,7 @@ export function PeerCard({ peer, onFiles, onText, onVerify, onAutoAccept, onForg
 
   return (
     <li
-      className={`rounded-2xl border p-5 ${over && ready ? 'border-indigo-400 bg-indigo-500/10' : 'border-white/10 bg-white/5'}`}
+      className={`min-w-0 ${over && ready ? 'bg-tint outline-2 outline-offset-8 outline-primary outline-dashed' : ''}`}
       onDragOver={(event) => {
         event.preventDefault();
         setOver(true);
@@ -42,29 +51,31 @@ export function PeerCard({ peer, onFiles, onText, onVerify, onAutoAccept, onForg
       onDragLeave={() => setOver(false)}
       onDrop={drop}
     >
-      <div className="flex items-start gap-3">
-        <p className="min-w-0 flex-1 truncate font-semibold text-white">{peer.name}</p>
+      <div className="mb-3 flex items-center gap-3">
+        <span className="sq sq-tile flex size-11 shrink-0 items-center justify-center">
+          <MonitorSmartphone aria-hidden="true" className="size-5 text-kind-document" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-bold text-heading">{peer.name}</p>
+          <Status tone={TONE[peer.state]}>{STATUS[peer.state]}</Status>
+        </div>
         {peer.trusted && (
-          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300">
-            ✓ Verified
+          <span className="inline-flex shrink-0 items-center gap-1 self-start text-sm text-success">
+            <BadgeCheck aria-hidden="true" className="size-4" />
+            Verified
           </span>
         )}
         {peer.code && !peer.trusted && (
           <button
             type="button"
             aria-label={`Verify ${peer.name}`}
-            className="shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-white/10"
+            className={`${plainButton} -mx-2`}
             onClick={onVerify}
           >
             Verify
           </button>
         )}
       </div>
-      <p
-        className={`mb-4 mt-1 text-sm ${peer.state === 'blocked' || peer.state === 'rejected' ? 'text-amber-300' : 'text-slate-400'}`}
-      >
-        {STATUS[peer.state]}
-      </p>
       <input
         ref={input}
         type="file"
@@ -90,9 +101,9 @@ export function PeerCard({ peer, onFiles, onText, onVerify, onAutoAccept, onForg
         </button>
       </div>
       {peer.trusted && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
           <AutoAccept initial={peer.trusted.autoAccept} onChange={onAutoAccept} />
-          <button type="button" className="text-slate-400 underline" onClick={onForget}>
+          <button type="button" className={`${plainButton} -mx-2`} onClick={onForget}>
             Forget device
           </button>
         </div>
@@ -105,10 +116,10 @@ export function PeerCard({ peer, onFiles, onText, onVerify, onAutoAccept, onForg
 function AutoAccept({ initial, onChange }: { initial: boolean; onChange: (on: boolean) => void }) {
   const [on, setOn] = useState(initial);
   return (
-    <label className="flex items-center gap-3">
+    <label className={checkboxLabel}>
       <input
         type="checkbox"
-        className="size-5 accent-indigo-500"
+        className={checkbox}
         checked={on}
         onChange={(event) => {
           setOn(event.target.checked);

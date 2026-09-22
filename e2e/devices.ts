@@ -43,7 +43,7 @@ export async function twoDevices(
 export async function join(page: Page, name: string, code: string) {
   await page.goto('/');
   await page.getByLabel("This device's name").fill(name);
-  await page.getByLabel('Or join with a code').fill(code.toLowerCase());
+  await page.getByLabel('Room code').fill(code.toLowerCase());
   await page.getByRole('button', { name: 'Join' }).click();
 }
 

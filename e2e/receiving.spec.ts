@@ -123,7 +123,10 @@ test('keeps a history without contents, until told not to', async ({ browser }) 
 
   await receiver.getByLabel('Keep a history').uncheck();
   await receiver.goto(`/#${code}`);
-  await expect(sender.getByText('Connected directly')).toBeVisible({ timeout: 20_000 });
+  // The sender may still show the old connection. The receiver can only show the new one.
+  for (const page of [receiver, sender]) {
+    await expect(page.getByText('Connected directly')).toBeVisible({ timeout: 20_000 });
+  }
   await sendFiles(sender, text('second.txt', 'x'));
   await accept(receiver).click();
   await expect(receiver.getByText('Received and verified')).toBeVisible();

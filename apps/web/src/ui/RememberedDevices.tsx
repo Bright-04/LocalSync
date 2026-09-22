@@ -1,6 +1,8 @@
+import { MonitorSmartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type TrustedDevice, trustStore } from '../lib/trust.ts';
-import { quietButton } from './styles.ts';
+import { Container } from './Container.tsx';
+import { plainButton, quietButton } from './styles.ts';
 
 /** Devices that can connect again without a scan. */
 export function RememberedDevices() {
@@ -18,34 +20,31 @@ export function RememberedDevices() {
   };
 
   return (
-    <section aria-labelledby="remembered">
-      <h2 id="remembered" className="font-semibold text-white">
-        Your devices
-      </h2>
-      <p className="mt-1 text-sm text-slate-400">
+    <Container title="Your devices">
+      <p className="text-sm text-muted-foreground">
         Press Connect here, and on the other device press Connect beside this one.
       </p>
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-2 divide-y divide-border">
         {devices.map(({ key, name, room }) => (
-          <li
-            key={key}
-            className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 p-4"
-          >
-            <span className="min-w-0 flex-1 truncate font-medium text-white">{name}</span>
-            <a href={`#${room}`} aria-label={`Connect to ${name}`} className={quietButton}>
-              Connect
-            </a>
+          <li key={key} className="flex items-center gap-3 py-3 last:pb-0">
+            <span className="sq sq-tile hidden size-11 shrink-0 items-center justify-center sm:flex">
+              <MonitorSmartphone aria-hidden="true" className="size-5 text-kind-document" />
+            </span>
+            <span className="min-w-0 flex-1 truncate font-bold text-heading">{name}</span>
             <button
               type="button"
               aria-label={`Forget ${name}`}
-              className={quietButton}
+              className={plainButton}
               onClick={() => void forget(key)}
             >
               Forget
             </button>
+            <a href={`#${room}`} aria-label={`Connect to ${name}`} className={quietButton}>
+              Connect
+            </a>
           </li>
         ))}
       </ul>
-    </section>
+    </Container>
   );
 }

@@ -3,7 +3,7 @@ import { formatBytes } from '../lib/format.ts';
 import { baseName, type ItemView } from '../lib/items.ts';
 import type { Chosen } from '../lib/receiving.ts';
 import { LongList } from './LongList.tsx';
-import { primaryButton, quietButton, textInput } from './styles.ts';
+import { checkbox, checkboxLabel, primaryButton, quietButton, textInput } from './styles.ts';
 
 /** Asks which files to receive, and under which names. */
 export function ChooseFiles({
@@ -35,12 +35,12 @@ export function ChooseFiles({
   return (
     <div className="mt-4 space-y-3">
       {choosing && (
-        <div className="rounded-xl bg-black/30 p-3">
+        <div className="sq sq-tile p-4">
           {files.length > 1 && (
-            <label className="mb-2 flex items-center gap-3 text-sm text-slate-300">
+            <label className={checkboxLabel}>
               <input
                 type="checkbox"
-                className="size-5 accent-indigo-500"
+                className={checkbox}
                 checked={excluded.size === 0}
                 onChange={() =>
                   setExcluded(excluded.size === 0 ? new Set(files.keys()) : new Set())
@@ -58,22 +58,24 @@ export function ChooseFiles({
                     <input
                       type="checkbox"
                       aria-label={`Receive ${path}`}
-                      className="size-5 shrink-0 accent-indigo-500"
+                      className={checkbox}
                       checked={!excluded.has(index)}
                       onChange={() => toggle(index)}
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    {folder && <p className="truncate text-xs text-slate-400">{folder}</p>}
+                    {folder && <p className="truncate text-xs text-muted-foreground">{folder}</p>}
                     <input
                       aria-label={`Name for ${path}`}
-                      className={`${textInput} px-2 py-1.5 text-sm`}
+                      className={textInput}
                       value={names.get(index) ?? baseName(path)}
                       disabled={excluded.has(index)}
                       onChange={(event) => setNames(new Map(names).set(index, event.target.value))}
                     />
                   </div>
-                  <span className="shrink-0 text-xs text-slate-400">{formatBytes(size)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatBytes(size)}
+                  </span>
                 </li>
               );
             }}

@@ -11,8 +11,10 @@
     "deploy": "wrangler pages deploy --branch master --commit-dirty=true"
   },
   "dependencies": {
+    "@fontsource-variable/open-sans": "^6.0.1",
     "@localsync/protocol": "*",
     "lowlight": "^3.3.0",
+    "lucide-react": "^1.96.0",
     "qrcode-generator": "^2.0.4",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"

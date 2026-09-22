@@ -4,12 +4,22 @@ import { isFinished } from '../lib/items.ts';
 import type { Picked } from '../lib/picking.ts';
 import { createRoom, createSecret, shareUrl } from '../lib/rooms.ts';
 import type { PeerView } from '../lib/session.ts';
+import { Container } from './Container.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { ItemList } from './ItemList.tsx';
 import { Notice } from './Notice.tsx';
 import { QrCode } from './QrCode.tsx';
 import { Selection } from './Selection.tsx';
-import { primaryButton, quietButton, textInput } from './styles.ts';
+import { Status } from './Status.tsx';
+import {
+  checkbox,
+  checkboxLabel,
+  fieldLabel,
+  pageTitle,
+  primaryButton,
+  quietButton,
+  textInput,
+} from './styles.ts';
 import { useFileDrop } from './useFileDrop.ts';
 import { type Joining, useLeaveWarning, useSession } from './useSession.ts';
 
@@ -56,34 +66,36 @@ export function Share() {
   };
 
   return (
-    <main>
+    <main className="mx-auto max-w-2xl">
       <form onSubmit={(event) => void create(event)} className="space-y-6">
         <header>
-          <h2 className="text-2xl font-bold tracking-tight text-white">Share by link</h2>
-          <p className="mt-2 text-slate-400">
+          <h2 className={pageTitle}>Share by link</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
             Anyone who opens the link can download these, for as long as this page stays open.
           </p>
         </header>
-        <Selection files={files} onChange={setFiles} />
-        <label className="block text-sm text-slate-400">
-          Text (optional)
-          <textarea
-            className={`${textInput} mt-2 h-28 resize-y text-sm`}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-        </label>
-        <label className="flex items-center gap-3 text-sm text-slate-300">
-          <input
-            type="checkbox"
-            className="size-5 accent-indigo-500"
-            checked={ask}
-            onChange={(event) => setAsk(event.target.checked)}
-          />
-          Ask me before each download
-        </label>
+        <Container title="What to share">
+          <Selection files={files} onChange={setFiles} />
+          <label className={`${fieldLabel} mt-5`}>
+            Text (optional)
+            <textarea
+              className={`${textInput} mt-2 h-28 resize-y font-normal`}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+          <label className={checkboxLabel}>
+            <input
+              type="checkbox"
+              className={checkbox}
+              checked={ask}
+              onChange={(event) => setAsk(event.target.checked)}
+            />
+            Ask me before each download
+          </label>
+        </Container>
         {error && (
-          <p role="alert" className="text-sm text-rose-400">
+          <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
@@ -134,7 +146,7 @@ function Sharing({ joining, content }: { joining: Joining; content: Content }) {
   if (room === 'replaced' || room === 'not-found' || room === 'full') {
     return (
       <Notice title="This link has ended">
-        <a href="#home" className={`${quietButton} mt-2 inline-block`}>
+        <a href="#home" className={`${quietButton} mt-2`}>
           Back to start
         </a>
       </Notice>
@@ -144,47 +156,45 @@ function Sharing({ joining, content }: { joining: Joining; content: Content }) {
   const { code, role } = joining;
   const url = me && role ? shareUrl({ code, hostId: me, secret: role.secret }) : null;
   return (
-    <main className="space-y-8">
-      <section className="flex flex-col items-center gap-6 rounded-2xl border border-white/10 bg-white/5 p-6 sm:flex-row">
-        {url ? <QrCode text={url} /> : <p role="status">Creating the link…</p>}
-        <div className="min-w-0 space-y-4 text-center sm:text-left">
-          <h2 className="font-semibold text-white">Your link is ready</h2>
-          <p className="text-sm text-slate-400">
-            Keep this page open. Closing it ends the link. Up to 7 people can use it at a time.
-          </p>
-          {url && (
-            <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-              <CopyButton text={url} label="Copy link" />
-              {'share' in navigator && (
-                <button
-                  type="button"
-                  className={quietButton}
-                  // Rejects when the person closes the share sheet.
-                  onClick={() => void navigator.share({ url }).catch(() => undefined)}
-                >
-                  Send link
-                </button>
-              )}
-              <a href="#home" className={quietButton}>
-                Stop sharing
-              </a>
-            </div>
-          )}
+    <main className="mx-auto max-w-2xl space-y-6">
+      <Container title="Your link is ready">
+        <div className="flex flex-col items-center gap-6 sm:flex-row">
+          {url ? <QrCode text={url} /> : <p role="status">Creating the link…</p>}
+          <div className="min-w-0 space-y-4 text-center sm:text-left">
+            <p className="text-sm text-muted-foreground">
+              Keep this page open. Closing it ends the link. Up to 7 people can use it at a time.
+            </p>
+            {url && (
+              <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+                <CopyButton text={url} label="Copy link" />
+                {'share' in navigator && (
+                  <button
+                    type="button"
+                    className={quietButton}
+                    // Rejects when the person closes the share sheet.
+                    onClick={() => void navigator.share({ url }).catch(() => undefined)}
+                  >
+                    Send link
+                  </button>
+                )}
+                <a href="#home" className={quietButton}>
+                  Stop sharing
+                </a>
+              </div>
+            )}
+          </div>
         </div>
-      </section>
+      </Container>
 
       {content.ask && waiting.length > 0 && (
-        <section aria-labelledby="requests">
-          <h2 id="requests" className="mb-3 font-semibold text-white">
-            Requests
-          </h2>
-          <ul className="space-y-2">
+        <Container title="Requests" active>
+          <ul className="divide-y divide-border">
             {waiting.map((guest) => (
               <li
                 key={guest.id}
-                className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/5 p-4"
+                className="flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0"
               >
-                <span className="min-w-0 flex-1 truncate font-medium text-white">{guest.name}</span>
+                <span className="min-w-0 flex-1 truncate font-bold text-heading">{guest.name}</span>
                 <button
                   type="button"
                   aria-label={`Allow ${guest.name}`}
@@ -204,15 +214,15 @@ function Sharing({ joining, content }: { joining: Joining; content: Content }) {
               </li>
             ))}
           </ul>
-        </section>
+        </Container>
       )}
 
       {items.length > 0 && actions ? (
-        <ItemList items={items} actions={actions} />
+        <ItemList title="Downloads" items={items} actions={actions} />
       ) : (
-        <p className="rounded-2xl border border-dashed border-white/15 p-6 text-sm text-slate-400">
-          No downloads yet.
-        </p>
+        <Container title="Downloads">
+          <Status tone="waiting">No downloads yet.</Status>
+        </Container>
       )}
     </main>
   );

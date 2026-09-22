@@ -19,10 +19,13 @@ export function SaveTo() {
   };
 
   return (
-    <section aria-label="Where to save" className="flex flex-wrap items-center gap-3 text-sm">
-      <p className="min-w-0 flex-1 basis-48 text-slate-400">
+    <section
+      aria-label="Where to save"
+      className="sq sq-card flex flex-wrap items-center gap-3 p-5 text-sm"
+    >
+      <p className="min-w-0 flex-1 basis-48 text-muted-foreground">
         New files are saved to{' '}
-        <span className="break-words font-medium text-white">
+        <span className="break-words font-bold text-heading">
           {name ? `the folder ${name}` : 'your downloads'}
         </span>
         .
@@ -43,7 +46,7 @@ export function SaveTo() {
         {name ? 'Change folder' : 'Choose a folder'}
       </button>
       {error && (
-        <p role="alert" className="basis-full text-rose-400">
+        <p role="alert" className="basis-full text-destructive">
           The browser did not allow this folder. Choose another one.
         </p>
       )}

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { Highlighted } from '../lib/highlight.ts';
 import { splitLinks } from '../lib/links.ts';
 import { save } from '../lib/receiving.ts';
-import { quietButton } from './styles.ts';
+import { link, quietButton } from './styles.ts';
 
 /** Colouring very long code would freeze a phone. It is still shown, uncoloured. */
 const HIGHLIGHT_LIMIT = 100_000;
@@ -36,7 +36,7 @@ export function TextContent({ content, language, name }: Props) {
     <div className="mt-4">
       <pre
         data-testid="text"
-        className={`max-h-96 overflow-auto rounded-xl bg-black/40 p-4 text-sm text-slate-100 ${
+        className={`max-h-96 sq-simple sq-tile overflow-auto p-4 text-sm text-foreground ${
           language ? 'font-mono' : 'whitespace-pre-wrap font-sans [overflow-wrap:anywhere]'
         }`}
       >
@@ -64,7 +64,7 @@ function Linked({ content }: { content: string }) {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-indigo-300 underline"
+        className={link}
       >
         {text}
       </a>

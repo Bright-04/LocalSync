@@ -9,7 +9,7 @@ import {
 } from '../lib/history.ts';
 import { LongList } from './LongList.tsx';
 import { Notice } from './Notice.tsx';
-import { quietButton } from './styles.ts';
+import { checkbox, checkboxLabel, pageTitle, quietButton } from './styles.ts';
 
 const RESULT = { done: '', failed: ' · Failed', cancelled: ' · Stopped early' };
 
@@ -19,19 +19,19 @@ export function History() {
   useEffect(() => void loadHistory().then(setEntries), []);
 
   return (
-    <main className="space-y-6">
+    <main className="mx-auto max-w-2xl space-y-6">
       <header>
-        <h2 className="text-2xl font-bold tracking-tight text-white">History</h2>
-        <p className="mt-2 text-slate-400">
+        <h2 className={pageTitle}>History</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
           Names and sizes only, kept in this browser. The files are where you saved them.
         </p>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
-        <label className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-foreground">
+        <label className={checkboxLabel}>
           <input
             type="checkbox"
-            className="size-5 accent-indigo-500"
+            className={checkbox}
             checked={on}
             onChange={(event) => {
               setOn(event.target.checked);
@@ -58,10 +58,10 @@ export function History() {
         <LongList items={entries}>
           {({ at, direction, peerName, title, files, size, state }) => (
             <li className="py-3">
-              <p className="truncate font-medium text-white" title={title}>
+              <p className="truncate font-bold text-heading" title={title}>
                 {title}
               </p>
-              <p className="mt-1 text-sm text-slate-400">
+              <p className="mt-1 text-sm text-muted-foreground">
                 {direction === 'send' ? 'To' : 'From'} {peerName}
                 {files > 1 && ` · ${files.toLocaleString()} files`} · {formatBytes(size)} ·{' '}
                 {new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}

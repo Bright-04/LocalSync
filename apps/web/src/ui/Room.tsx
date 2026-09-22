@@ -1,16 +1,20 @@
 import { isPairCode, isPin } from '@localsync/protocol';
+import { ChevronDown } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { type Clip, clipFrom } from '../lib/clipboard.ts';
 import { loadPin, savePin } from '../lib/device.ts';
+import type { ItemView } from '../lib/items.ts';
 import type { Picked } from '../lib/picking.ts';
 import type { RoomStatus } from '../lib/signaling.ts';
 import { Composer } from './Composer.tsx';
+import { Container } from './Container.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { ItemList } from './ItemList.tsx';
 import { Notice } from './Notice.tsx';
 import { PeerCard } from './PeerCard.tsx';
 import { QrCode } from './QrCode.tsx';
 import { SaveTo } from './SaveTo.tsx';
+import { Status } from './Status.tsx';
 import { primaryButton, quietButton, textInput } from './styles.ts';
 import { useFileDrop } from './useFileDrop.ts';
 import { type Joining, useLeaveWarning, useSession } from './useSession.ts';
@@ -77,55 +81,89 @@ export function Room({ code }: { code: string }) {
     return (
       <Notice title={ended[0]}>
         <p>{ended[1]}</p>
-        <a href="#home" className={`${quietButton} mt-4 inline-block`}>
+        <a href="#home" className={`${quietButton} mt-4`}>
           Back to start
         </a>
       </Notice>
     );
   }
 
+  const invite = isPairCode(code) ? null : <Invite code={code} pin={joining.pin ?? null} />;
+  const isAsking = (item: ItemView) => item.direction === 'receive' && item.state === 'offered';
+  const incoming = items.filter((item) => isAsking(item) && !item.text);
+  const others = items.filter((item) => !incoming.includes(item));
+
   return (
-    <main className="space-y-10">
-      {isPairCode(code) ? (
-        <p className="rounded-2xl border border-white/10 bg-white/5 p-6 text-sm text-slate-400">
-          Private room for two devices that know each other. On the other device, open LocalSync and
-          press Connect beside this device's name.
-        </p>
-      ) : (
-        <Invite code={code} pin={joining.pin ?? null} />
+    <main className="space-y-6">
+      <p role="status" className="sr-only">
+        {incoming.length > 0 && `${incoming.length} waiting for your answer`}
+      </p>
+      {incoming.length > 0 && actions && (
+        <ItemList title="Incoming" items={incoming} actions={actions} active />
       )}
 
-      <section aria-labelledby="devices">
-        <h2 id="devices" className="mb-3 font-semibold text-white">
-          Devices
-        </h2>
-        {room === 'connecting' && (
-          <p role="status" className="mb-3 text-sm text-amber-300">
-            Connecting to the room…
-          </p>
-        )}
-        {peers.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-white/15 p-6 text-sm text-slate-400">
-            Waiting for another device to join.
-          </p>
+      {peers.length === 0 &&
+        (invite ? (
+          <Container title="Connect the other device">{invite}</Container>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {peers.map((peer) => (
-              <PeerCard
-                key={peer.id}
-                peer={peer}
-                onFiles={(files) => pick(files, peer.id)}
-                onText={() => setDraft({ clip: { text: '' }, peerId: peer.id })}
-                onVerify={() => setVerifying(peer.id)}
-                onAutoAccept={(on) => void session?.setAutoAccept(peer.id, on)}
-                onForget={() => void session?.forgetDevice(peer.id)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+          <Notice title="Private room">
+            For two devices that know each other. On the other device, open LocalSync and press
+            Connect beside this device's name.
+          </Notice>
+        ))}
 
-      <SaveTo />
+      <div
+        className={`grid items-start gap-6 ${others.length > 0 ? 'lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr]' : ''}`}
+      >
+        <Container title="Devices">
+          {room === 'connecting' && (
+            <p role="status" className="mb-3">
+              <Status tone="busy">Connecting to the room…</Status>
+            </p>
+          )}
+          {peers.length === 0 ? (
+            <Status tone="waiting">Waiting for another device to join.</Status>
+          ) : (
+            <ul
+              className={`grid gap-x-8 gap-y-5 ${others.length > 0 ? 'sm:max-lg:grid-cols-2' : 'sm:grid-cols-2'}`}
+            >
+              {peers.map((peer) => (
+                <PeerCard
+                  key={peer.id}
+                  peer={peer}
+                  onFiles={(files) => pick(files, peer.id)}
+                  onText={() => setDraft({ clip: { text: '' }, peerId: peer.id })}
+                  onVerify={() => setVerifying(peer.id)}
+                  onAutoAccept={(on) => void session?.setAutoAccept(peer.id, on)}
+                  onForget={() => void session?.forgetDevice(peer.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </Container>
+
+        {others.length > 0 && actions && (
+          <div className="min-w-0 lg:row-span-2">
+            <ItemList title="Shared items" items={others} actions={actions} />
+          </div>
+        )}
+
+        <div className="min-w-0 space-y-6">
+          <SaveTo />
+          {peers.length > 0 && invite && (
+            <details className="sq sq-card group">
+              <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-5 font-bold text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                Add another device
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-5 shrink-0 group-open:rotate-180 motion-safe:transition-transform"
+                />
+              </summary>
+              <div className="border-t border-border p-5">{invite}</div>
+            </details>
+          )}
+        </div>
+      </div>
 
       {draft && session && (
         <Composer
@@ -146,8 +184,6 @@ export function Room({ code }: { code: string }) {
           onClose={() => setVerifying(null)}
         />
       )}
-
-      {items.length > 0 && actions && <ItemList items={items} actions={actions} />}
     </main>
   );
 }
@@ -183,25 +219,25 @@ function Invite({ code, pin }: { code: string; pin: string | null }) {
   const url = `${location.origin}/#${code}`;
 
   return (
-    <section className="flex flex-col items-center gap-6 rounded-2xl border border-white/10 bg-white/5 p-6 sm:flex-row">
+    <div className="flex flex-wrap items-center justify-center gap-6 sm:justify-start">
       <QrCode text={url} />
-      <div className="text-center sm:text-left">
-        <p className="text-sm text-slate-400">
+      <div className="min-w-0 flex-1 basis-56 text-center sm:text-left">
+        <p className="text-sm text-muted-foreground">
           Scan this with the other device's camera, or enter the code.
         </p>
         <p
           data-testid="room-code"
-          className="my-3 font-mono text-4xl font-bold tracking-[0.2em] text-white"
+          className="my-3 font-mono text-4xl font-bold tracking-[0.15em] text-heading"
         >
           {code}
         </p>
         {pin && (
-          <p className="mb-3 text-sm text-slate-300">
-            PIN: <span className="font-mono text-white">{pin}</span>
+          <p className="mb-3 text-sm">
+            PIN: <span className="font-mono font-bold text-heading">{pin}</span>
           </p>
         )}
         <CopyButton text={url} label="Copy link" />
       </div>
-    </section>
+    </div>
   );
 }

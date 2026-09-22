@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { formatBytes } from '../lib/format.ts';
 import { canPickFolders, type Picked, pickedFrom } from '../lib/picking.ts';
 import { LongList } from './LongList.tsx';
-import { quietButton } from './styles.ts';
+import { plainButton, quietButton } from './styles.ts';
 
 /** The files that are about to be sent. Files can be added and removed. */
 export function Selection({
@@ -22,21 +22,21 @@ export function Selection({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-400">
+      <p className="text-sm text-muted-foreground">
         {files.length.toLocaleString()} {files.length === 1 ? 'file' : 'files'} ·{' '}
         {formatBytes(total)}
       </p>
       <LongList items={files}>
         {({ path, file }, index) => (
-          <li className="flex items-center gap-3 py-2">
+          <li className="flex min-h-11 items-center gap-3 py-1">
             <span className="min-w-0 flex-1 truncate" title={path}>
               {path}
             </span>
-            <span className="shrink-0 text-xs text-slate-400">{formatBytes(file.size)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(file.size)}</span>
             <button
               type="button"
               aria-label={`Remove ${path}`}
-              className="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-300 hover:bg-white/10"
+              className={`${plainButton} -mr-2`}
               onClick={() => onChange(files.filter((_, i) => i !== index))}
             >
               Remove

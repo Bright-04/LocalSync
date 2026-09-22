@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { memo, useState } from 'react';
 import { formatBytes, formatDuration } from '../lib/format.ts';
 import { type FileView, type ItemView, isFinished, titleOf } from '../lib/items.ts';
@@ -5,8 +6,11 @@ import { extensionOf } from '../lib/languages.ts';
 import { canSharePhotos, mediaType } from '../lib/photos.ts';
 import type { Chosen } from '../lib/receiving.ts';
 import { ChooseFiles } from './ChooseFiles.tsx';
+import { Container } from './Container.tsx';
+import { KindIcon } from './KindIcon.tsx';
 import { LongList } from './LongList.tsx';
-import { quietButton } from './styles.ts';
+import { Status, type Tone } from './Status.tsx';
+import { plainButton, quietButton } from './styles.ts';
 import { TextContent } from './TextContent.tsx';
 
 export interface ItemActions {
@@ -19,33 +23,39 @@ export interface ItemActions {
   sharePhotos: (id: string) => Promise<void>;
 }
 
-export function ItemList({ items, actions }: { items: ItemView[]; actions: ItemActions }) {
+interface Props {
+  title: string;
+  items: ItemView[];
+  actions: ItemActions;
+  active?: boolean;
+}
+
+export function ItemList({ title, items, actions, active = false }: Props) {
   const finished = items.filter(({ state }) => isFinished(state));
   return (
-    <section aria-labelledby="items">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 id="items" className="font-semibold text-white">
-          Shared items
-        </h2>
-        {finished.length > 0 && (
+    <Container
+      title={title}
+      active={active}
+      actions={
+        finished.length > 0 && (
           <button
             type="button"
-            className={quietButton}
+            className={`${plainButton} -mr-2`}
             onClick={() => {
               for (const { id } of finished) actions.remove(id);
             }}
           >
             Clear finished
           </button>
-        )}
-      </div>
-
-      <ul className="space-y-3">
+        )
+      }
+    >
+      <ul className="divide-y divide-border">
         {items.map((item) => (
           <ItemCard key={item.id} item={item} actions={actions} />
         ))}
       </ul>
-    </section>
+    </Container>
   );
 }
 
@@ -68,24 +78,37 @@ const ItemCard = memo(function ItemCard({
   const [problem, setProblem] = useState<string | null>(null);
 
   return (
-    <li className="rounded-2xl border border-white/10 bg-white/5 p-5" data-state={state}>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-48">
-          <p className="truncate font-medium text-white" title={title}>
+    <li className="py-5 first:pt-0 last:pb-0" data-state={state}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <KindIcon item={item} />
+        <div className="min-w-0 flex-1 basis-44">
+          <p className="truncate font-bold text-heading" title={title}>
             {title}
           </p>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="text-sm text-muted-foreground">
             {receiving ? 'From' : 'To'} {item.peerName}
             {files.length > 1 && ` · ${files.length.toLocaleString()} files`} ·{' '}
             {formatBytes(item.size)}
           </p>
-          <p className={`mt-1 text-sm ${state === 'failed' ? 'text-rose-400' : 'text-slate-300'}`}>
-            {describe(item, percent)}
+          <p>
+            <Status tone={TONE[state]}>{describe(item, percent)}</Status>
           </p>
         </div>
 
+        {isFinished(state) && (
+          <button
+            type="button"
+            aria-label="Remove"
+            title="Remove"
+            className={`${plainButton} -mr-2 w-11 self-start sm:order-last sm:self-center`}
+            onClick={() => actions.remove(id)}
+          >
+            <X aria-hidden="true" className="size-5" />
+          </button>
+        )}
+
         {!asking && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 empty:hidden">
             {isFinished(state) && hasPhotos && (
               <button
                 type="button"
@@ -108,11 +131,7 @@ const ItemCard = memo(function ItemCard({
                 Save as ZIP
               </button>
             )}
-            {isFinished(state) ? (
-              <button type="button" className={quietButton} onClick={() => actions.remove(id)}>
-                Remove
-              </button>
-            ) : (
+            {!isFinished(state) && (
               <button type="button" className={quietButton} onClick={() => actions.cancel(id)}>
                 Cancel
               </button>
@@ -122,7 +141,7 @@ const ItemCard = memo(function ItemCard({
       </div>
 
       {problem && (
-        <p role="alert" className="mt-3 text-sm text-rose-400">
+        <p role="alert" className="mt-3 text-sm text-destructive">
           {problem}
         </p>
       )}
@@ -139,7 +158,7 @@ const ItemCard = memo(function ItemCard({
 
       {(state === 'active' || state === 'interrupted') && (
         <div
-          className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10"
+          className="mt-4 h-2 overflow-hidden rounded-full bg-track"
           role="progressbar"
           aria-label={`${title} progress`}
           aria-valuemin={0}
@@ -147,28 +166,32 @@ const ItemCard = memo(function ItemCard({
           aria-valuenow={percent}
         >
           <div
-            className={`h-full ${state === 'active' ? 'bg-indigo-500' : 'bg-amber-400'}`}
-            style={{ width: `${percent}%` }}
+            className={`h-full origin-left motion-safe:transition-transform motion-safe:duration-200 ${state === 'active' ? 'bg-primary' : 'bg-warning'}`}
+            style={{ transform: `scaleX(${percent / 100})` }}
           />
         </div>
       )}
 
       {!asking && files.length > 1 && (
-        <details className="mt-4">
-          <summary className="cursor-pointer text-sm text-slate-300">Show files</summary>
+        <details className="mt-2">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold text-primary">
+            Show files
+          </summary>
           <div className="mt-2">
             <LongList items={files}>
               {(file, index) => (
-                <li className="flex items-center gap-3 py-2">
+                <li className="flex min-h-11 items-center gap-3 py-1">
                   <span className="min-w-0 flex-1 truncate" title={file.path}>
                     {file.path}
                   </span>
-                  <span className="shrink-0 text-xs text-slate-400">{fileStatus(file, state)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {fileStatus(file, state)}
+                  </span>
                   {received > 0 && file.state === 'done' && (
                     <button
                       type="button"
                       aria-label={`Save ${file.path}`}
-                      className="shrink-0 rounded px-2 py-1 text-xs font-medium text-indigo-300 hover:bg-white/10"
+                      className={plainButton}
                       onClick={() => actions.saveFile(id, index)}
                     >
                       Save
@@ -183,6 +206,16 @@ const ItemCard = memo(function ItemCard({
     </li>
   );
 });
+
+const TONE: Record<ItemView['state'], Tone> = {
+  offered: 'waiting',
+  active: 'busy',
+  interrupted: 'warning',
+  done: 'success',
+  declined: 'stopped',
+  cancelled: 'stopped',
+  failed: 'error',
+};
 
 function percentOf({ size, bytes, state }: ItemView): number {
   if (size > 0) return Math.floor((bytes / size) * 100);

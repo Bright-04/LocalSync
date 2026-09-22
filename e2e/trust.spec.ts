@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { join, sendFiles, twoDevices } from './devices.ts';
 
 const file = { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') };
-const verified = (page: Page) => page.getByText('✓ Verified');
+const verified = (page: Page) => page.getByText('Verified', { exact: true });
 
 async function openVerify(page: Page, other: string) {
   await page.getByRole('button', { name: `Verify ${other}` }).click();

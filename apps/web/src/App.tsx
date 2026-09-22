@@ -1,4 +1,5 @@
 import { parseCode } from '@localsync/protocol';
+import { ArrowLeftRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { parseShareLink } from './lib/rooms.ts';
 import { Get } from './ui/Get.tsx';
@@ -37,11 +38,19 @@ export default function App() {
   const supported = isSecureContext && 'RTCPeerConnection' in window;
 
   return (
-    <div className="min-h-dvh bg-[#0B0F19] text-slate-200 font-sans">
-      <div className="mx-auto max-w-3xl px-5 py-8">
-        <h1 className="mb-8 text-lg font-bold tracking-tight text-white">
-          <a href="#home">LocalSync</a>
+    <div className="min-h-dvh bg-background font-sans text-foreground">
+      <div className="bg-topbar">
+        <h1 className="mx-auto max-w-5xl px-4 text-base font-bold text-on-topbar sm:px-6">
+          <a
+            href="#home"
+            className="inline-flex min-h-12 items-center gap-2 focus-visible:outline-2 focus-visible:outline-on-topbar"
+          >
+            <ArrowLeftRight aria-hidden="true" className="size-5" />
+            LocalSync
+          </a>
         </h1>
+      </div>
+      <div className="mx-auto max-w-5xl px-4 pt-6 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:px-6">
         {!supported ? (
           <Notice title="This page needs HTTPS and a current browser">
             Open LocalSync over https:// in Chrome, Edge, Firefox or Safari.

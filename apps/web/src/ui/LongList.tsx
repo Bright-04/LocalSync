@@ -16,7 +16,7 @@ export function LongList<T>({
 
   return (
     <div className="max-h-72 overflow-y-auto">
-      <ul className="divide-y divide-white/5 text-sm">
+      <ul className="divide-y divide-border text-sm">
         {items.slice(0, shown).map((item, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: position is the only identity a file has
           <Fragment key={index}>{children(item, index)}</Fragment>

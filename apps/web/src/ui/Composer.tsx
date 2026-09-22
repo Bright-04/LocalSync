@@ -5,7 +5,16 @@ import { languageOptions } from '../lib/languages.ts';
 import type { Picked } from '../lib/picking.ts';
 import type { PeerView } from '../lib/session.ts';
 import { Selection } from './Selection.tsx';
-import { primaryButton, quietButton, textInput } from './styles.ts';
+import {
+  checkbox,
+  checkboxLabel,
+  dialogBox,
+  fieldLabel,
+  primaryButton,
+  quietButton,
+  sectionTitle,
+  textInput,
+} from './styles.ts';
 
 interface Props {
   initial: Clip;
@@ -79,18 +88,18 @@ export function Composer({
     <dialog
       ref={dialog}
       aria-labelledby="composer-title"
-      className="m-auto w-[min(40rem,calc(100vw-2rem))] rounded-2xl border border-white/15 bg-[#131826] p-6 text-slate-200 backdrop:bg-black/60"
+      className={`${dialogBox} w-[min(40rem,calc(100vw-2rem))]`}
       onClose={onClose}
     >
       <form onSubmit={send} className="space-y-4">
-        <h2 id="composer-title" className="font-semibold text-white">
+        <h2 id="composer-title" className={sectionTitle}>
           {'text' in clip ? 'Send text or code' : 'Send files'}
         </h2>
 
         {'text' in clip ? (
           <textarea
             aria-label="Text"
-            className={`${textInput} h-56 resize-y text-sm ${language ? 'font-mono' : ''}`}
+            className={`${textInput} h-56 resize-y ${language ? 'font-mono' : ''}`}
             value={clip.text}
             spellCheck={!language}
             onChange={(event) => setClip({ text: event.target.value })}
@@ -110,14 +119,14 @@ export function Composer({
         )}
 
         <div className="flex flex-wrap gap-4">
-          <fieldset className="min-w-40 flex-1 text-sm text-slate-400">
-            <legend>Send to</legend>
-            {peers.length === 0 && <p className="py-3 text-amber-300">No device connected</p>}
+          <fieldset className="min-w-40 flex-1 text-sm">
+            <legend className={fieldLabel}>Send to</legend>
+            {peers.length === 0 && <p className="py-3 text-warning">No device connected</p>}
             {peers.map(({ id, name }) => (
-              <label key={id} className="mt-2 flex items-center gap-3 text-white">
+              <label key={id} className={checkboxLabel}>
                 <input
                   type="checkbox"
-                  className="size-5 shrink-0 accent-indigo-500"
+                  className={checkbox}
                   checked={peerIds.includes(id)}
                   onChange={(event) =>
                     setChosen(
@@ -130,10 +139,10 @@ export function Composer({
             ))}
           </fieldset>
           {'text' in clip && (
-            <label className="min-w-40 flex-1 text-sm text-slate-400">
+            <label className={`${fieldLabel} min-w-40 flex-1`}>
               Type
               <select
-                className={`${textInput} mt-1`}
+                className={`${textInput} mt-1 font-normal`}
                 value={language}
                 onChange={(event) => setLanguage(event.target.value)}
               >
@@ -148,7 +157,7 @@ export function Composer({
         </div>
 
         {error && (
-          <p role="alert" className="text-sm text-rose-400">
+          <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
