@@ -1,57 +1,98 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="88" alt="">
+
 # LocalSync
 
-**https://localsync.pages.dev**
+**Send files, folders, text and code straight between nearby devices, from a web page.**
 
-Send files straight between nearby devices from a web page. Create a room, scan
-the QR code with the other device, and send. Nothing to install, no account.
+Scan a QR code and send. No app, no account, no upload.
 
-> **Status: early development.** It works in automated Chromium and Firefox
-> tests on one computer. It has not yet been tested on phones or Safari.
+[![Open LocalSync](https://img.shields.io/badge/Open-localsync.pages.dev-006ce0?style=for-the-badge)](https://localsync.pages.dev)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61dafb)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-0f172a?logo=tailwindcss&logoColor=38bdf8)
+![WebRTC](https://img.shields.io/badge/WebRTC-333333?logo=webrtc&logoColor=white)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-f38020?logo=cloudflare&logoColor=white)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img src="docs/images/hero-light.png" width="860" alt="A laptop sending a folder of 24 photos to a phone, with progress shown on both screens">
+</picture>
+
+</div>
+
+## Features
+
+- **Direct transfers.** Files travel from browser to browser over an encrypted connection. They never pass through a server.
+- **More than files.** Send whole folders, text, or code with highlighting. Paste and drag and drop work too.
+- **You decide what arrives.** Accept, decline, pick single files or rename them first.
+- **Checked and resumable.** Every 1 MiB block is verified with SHA-256, and a dropped connection continues where it stopped.
+- **Verified devices.** Compare one number on both screens, once. After that the devices connect without a code.
+- **Share by link.** Give files to up to 7 people at a time, for as long as your page stays open.
+- **Several devices at once.** A room holds up to 8, with an optional PIN.
+- **Light and dark.** Follows the device's setting.
+
+## A closer look
+
+<table>
+  <tr>
+    <th>Start</th>
+    <th>Verify</th>
+    <th>Receive</th>
+    <th>Share by link</th>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png"><img src="docs/images/home-light.png" width="200" alt="Start page with a saved device and a button to create a room"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/verify-dark.png"><img src="docs/images/verify-light.png" width="200" alt="A six-digit number to compare on both devices"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/incoming-dark.png"><img src="docs/images/incoming-light.png" width="200" alt="An incoming folder with buttons to accept, decline, choose or rename"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/link-dark.png"><img src="docs/images/link-light.png" width="200" alt="A share link shown as a QR code"></picture></td>
+  </tr>
+</table>
 
 ## How it works
 
-1. A page creates a room with a six-character code.
-2. A small Cloudflare Worker introduces the devices to each other.
-3. The browsers connect directly over WebRTC, which is always encrypted.
-4. The file goes from one device to the other. It never passes through the Worker.
+```mermaid
+sequenceDiagram
+    participant A as Laptop
+    participant R as Room (Cloudflare)
+    participant B as Phone
+    A->>R: Create a room
+    B->>R: Join by QR code or short code
+    R-->>A: Introduce
+    R-->>B: Introduce
+    A->>B: Files, directly over WebRTC
+    Note over A,B: The room never sees file names, sizes or contents
+```
 
-| Capability | Status |
-|---|---|
-| Rooms with QR code and short code | Works |
-| Several files at once, accept or decline | Works |
-| Folders, up to 10,000 files at a time | Works, saved as a ZIP |
-| Receiver chooses and renames files | Works |
-| Sending to several devices at once | Works |
-| Text and code, with highlighting, copy and paste | Works |
-| SHA-256 check on every 1 MiB block | Works |
-| Resume after a dropped connection | Works while both tabs stay open |
-| Matching number on both screens, to rule out someone in between | Works |
-| Remembered devices, which connect again without a code | Works |
-| Accepting files automatically from a verified device | Works, off by default |
-| Rooms with a PIN | Works |
-| Sharing by link, with optional approval of each download | Works while the page stays open |
-| Saving straight into a chosen folder | Works in Chromium browsers |
-| Saving received photos and videos to Photos | Tested only with a simulated share sheet |
-| History of transfers, kept in the browser | Works, can be turned off |
+The page runs on Cloudflare Pages. Each room is one Durable Object that only introduces the devices, and it deletes itself 10 minutes after everyone leaves. [Architecture](docs/architecture.md) has the details, and [the decision records](docs/adr) explain why it is built this way.
 
-## Limits
+## Browser support
 
-- Connecting needs internet, even though the file stays on the local network.
-- Empty folders are not sent, because browsers do not report them.
-- Both tabs must stay open. The page keeps the screen awake during a transfer.
-- Some guest and office networks block device-to-device traffic. There is no
-  relay server, so transfers fail there and the page says so.
-- **Until you verify a device, you trust the server that introduced it.** A
-  tampered server could insert itself between two devices. Press Verify on both
-  and compare the numbers to rule that out. You need to do it once per device.
-- Remembered devices live in the browser. Clearing its data forgets them, and
-  Safari does so by itself after seven days without a visit.
-- Whoever has a share link can use it, so treat it like the files themselves.
-  "Ask me before each download" limits that. Closing the page ends the link.
-- Up to 7 people can use one share link at the same time.
-- Every device you connect to directly can recognise this browser again later.
-- Anyone with the room code can join. Files need your consent. Text up to 1 MB
-  appears at once; it is only displayed, never run.
+| | Chrome, Edge | Firefox | Safari |
+|---|---|---|---|
+| Send and receive | Tested | Tested | Not tested yet |
+| Save straight into a chosen folder | Yes | Uses downloads | Uses downloads |
+
+Phones are not covered by the automated tests yet.
+
+## Good to know
+
+**Security**
+
+- Until you verify a device, you trust the server that introduced it. A tampered server could place itself between two devices, and comparing the number rules that out.
+- Anyone with the room code can join. Files need your consent. Text up to 1 MB appears at once, and is only displayed, never run.
+- Treat a share link like the files themselves. *Ask me before each download* limits who gets them.
+- A device you connect to can recognise this browser again later.
+
+**Limits**
+
+- Connecting needs internet, even when the files stay on the local network.
+- Both pages must stay open during a transfer.
+- Some guest and office networks block direct connections. There is no relay, so transfers fail there and the page says so.
+- One transfer holds up to 10,000 files. Empty folders are skipped, because browsers do not report them.
+- Saved devices and history live in the browser. Clearing its data removes them, and Safari does so by itself after seven days without a visit.
 
 ## Development
 
@@ -59,36 +100,26 @@ Needs Node.js 24.
 
 ```bash
 npm ci
-npm run dev:worker   # rooms and signaling, http://localhost:8787
+npm run dev:worker   # rooms, http://localhost:8787
 npm run dev:web      # the page with hot reload, http://localhost:5173
 ```
 
-```bash
-npm run lint
-npm run typecheck
-npm test             # transfer protocol
-npx playwright install chromium firefox
-npm run test:e2e     # real browsers against the real Worker
-```
+| Command | What it does |
+|---|---|
+| `npm run lint` | Check style and common mistakes |
+| `npm run typecheck` | Check types |
+| `npm test` | Test the transfer protocol |
+| `npm run test:e2e` | Test in real browsers against the real Worker. Run `npx playwright install chromium firefox` once first |
+| `npm run deploy` | Deploy the rooms, then the page. Needs `npx wrangler login` |
 
-Browsers allow the required features only over HTTPS or on `localhost`. To test
-with a phone, deploy.
-
-## Deploy
-
-```bash
-npx wrangler login
-npm run deploy       # room Worker first, then the page
-```
-
-## Layout
+Browsers allow the required features only over HTTPS or on `localhost`, so deploy to try it on a phone.
 
 ```
 packages/protocol/   transfer protocol and message formats, no browser needed
-apps/web/            React page, WebRTC, storage (Cloudflare Pages)
-apps/worker/         Cloudflare Worker and room Durable Object
+apps/web/            React page, WebRTC and storage (Cloudflare Pages)
+apps/worker/         room introductions (Cloudflare Worker and Durable Object)
 e2e/                 browser tests
-docs/                architecture and decisions
+docs/                architecture, decisions and images
 ```
 
 The earlier .NET daemon is preserved at the tag `daemon-v0`.
