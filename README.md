@@ -126,4 +126,4 @@ The earlier .NET daemon is preserved at the tag `daemon-v0`.
 
 ## Licence
 
-Not yet chosen.
+[MIT](LICENSE). The page also ships [Open Sans](https://github.com/googlefonts/opensans) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).
