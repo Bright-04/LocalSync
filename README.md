@@ -10,6 +10,8 @@ Scan a QR code and send. No app, no account, no upload.
 
 [![Open LocalSync](https://img.shields.io/badge/Open-localsync.pages.dev-006ce0?style=for-the-badge)](https://localsync.pages.dev)
 
+[![CI](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-00802f)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61dafb)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-0f172a?logo=tailwindcss&logoColor=38bdf8)
@@ -111,6 +113,8 @@ npm run dev:web      # the page with hot reload, http://localhost:5173
 | `npm test` | Test the transfer protocol |
 | `npm run test:e2e` | Test in real browsers against the real Worker. Run `npx playwright install chromium firefox` once first |
 | `npm run deploy` | Deploy the rooms, then the page. Needs `npx wrangler login` |
+
+GitHub Actions runs all of these checks on every pull request. A push to `master` also deploys, once the repository has the secrets `CLOUDFLARE_API_TOKEN` (permission to edit Workers and Pages) and `CLOUDFLARE_ACCOUNT_ID`.
 
 Browsers allow the required features only over HTTPS or on `localhost`, so deploy to try it on a phone.
 
