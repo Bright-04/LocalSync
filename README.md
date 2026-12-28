@@ -4,17 +4,17 @@
 
 # LocalSync
 
-**Send files, folders, text and code straight between nearby devices, from a web page.**
+**Direct file sharing between nearby devices, in the browser.**
 
-Scan a QR code and send. No app, no account, no upload.
+Files, folders, text and code move straight from one device to another.<br>
+No app to install, no account to create, nothing uploaded.
 
-[![Open LocalSync](https://img.shields.io/badge/Open-localsync.pages.dev-006ce0?style=for-the-badge)](https://localsync.pages.dev)
+[![Open LocalSync](https://img.shields.io/badge/Open_the_app-localsync.pages.dev-006ce0?style=for-the-badge)](https://localsync.pages.dev)
 
 [![CI](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-00802f)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61dafb)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-0f172a?logo=tailwindcss&logoColor=38bdf8)
 ![WebRTC](https://img.shields.io/badge/WebRTC-333333?logo=webrtc&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-f38020?logo=cloudflare&logoColor=white)
 
@@ -25,31 +25,50 @@ Scan a QR code and send. No app, no account, no upload.
 
 </div>
 
+## Overview
+
+Moving a file between a phone and a laptop usually means a cable, a chat message to yourself, or a cloud drive. LocalSync replaces that with a web page. Two browsers meet through a QR code and open an encrypted WebRTC connection, and the files travel directly between them.
+
+A small Cloudflare service introduces the devices and then steps aside. It never sees a file name, a size or a single byte of content.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif">
+  <img src="docs/images/demo-light.gif" width="860" alt="Animated demo: a laptop creates a room, a phone joins by QR code, accepts a folder and receives it">
+</picture>
+</div>
+
 ## Features
 
-- **Direct transfers.** Files travel from browser to browser over an encrypted connection. They never pass through a server.
-- **More than files.** Send whole folders, text, or code with highlighting. Paste and drag and drop work too.
-- **You decide what arrives.** Accept, decline, pick single files or rename them first.
-- **Checked and resumable.** Every 1 MiB block is verified with SHA-256, and a dropped connection continues where it stopped.
-- **Verified devices.** Compare one number on both screens, once. After that the devices connect without a code.
-- **Share by link.** Give files to up to 7 people at a time, for as long as your page stays open.
-- **Several devices at once.** A room holds up to 8, with an optional PIN.
-- **Light and dark.** Follows the device's setting.
+| | |
+|---|---|
+| **Direct transfers** | Browser to browser over WebRTC, encrypted from end to end |
+| **Files and folders** | Up to 10,000 files in one transfer, with the folder structure kept |
+| **Text and code** | Syntax highlighting, one-click copy, clipboard paste |
+| **Consent first** | The receiver accepts, declines, picks single files or renames them |
+| **Integrity** | SHA-256 verification of every 1 MiB block |
+| **Resume** | A dropped connection continues from the first missing block |
+| **Verified devices** | One number comparison, then reconnection without a code |
+| **Share links** | A private link or QR code for up to 7 people at a time |
+| **Group rooms** | Up to 8 devices, with an optional PIN |
+| **Private history** | Stored only in the browser, without file contents |
 
-## A closer look
+## Interface
+
+One design for phone and desktop, in light and dark.
 
 <table>
   <tr>
-    <th>Start</th>
-    <th>Verify</th>
-    <th>Receive</th>
-    <th>Share by link</th>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png"><img src="docs/images/home-light.png" width="200" alt="Start page with a saved device"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/verify-dark.png"><img src="docs/images/verify-light.png" width="200" alt="Six-digit number for comparing two devices"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/incoming-dark.png"><img src="docs/images/incoming-light.png" width="200" alt="Incoming folder waiting for an answer"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/link-dark.png"><img src="docs/images/link-light.png" width="200" alt="Share link shown as a QR code"></picture></td>
   </tr>
   <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png"><img src="docs/images/home-light.png" width="200" alt="Start page with a saved device and a button to create a room"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/verify-dark.png"><img src="docs/images/verify-light.png" width="200" alt="A six-digit number to compare on both devices"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/incoming-dark.png"><img src="docs/images/incoming-light.png" width="200" alt="An incoming folder with buttons to accept, decline, choose or rename"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/link-dark.png"><img src="docs/images/link-light.png" width="200" alt="A share link shown as a QR code"></picture></td>
+    <td align="center"><b>Start</b><br>Known devices, one tap away</td>
+    <td align="center"><b>Verify</b><br>Same number, same connection</td>
+    <td align="center"><b>Receive</b><br>Nothing arrives uninvited</td>
+    <td align="center"><b>Share</b><br>A link that ends with the page</td>
   </tr>
 </table>
 
@@ -68,66 +87,80 @@ sequenceDiagram
     Note over A,B: The room never sees file names, sizes or contents
 ```
 
-The page runs on Cloudflare Pages. Each room is one Durable Object that only introduces the devices, and it deletes itself 10 minutes after everyone leaves. [Architecture](docs/architecture.md) has the details, and [the decision records](docs/adr) explain why it is built this way.
+- **Rooms** are Cloudflare Durable Objects. They hibernate while idle and delete themselves 10 minutes after the last device leaves.
+- **Transfers** run on a protocol of their own: consent, per-file channels, flow control and acknowledgement only after a block is verified and written.
+- **Storage** goes through a background worker into the browser's private file system, so large files do not have to fit in memory.
 
-## Browser support
+The full design is in [Architecture](docs/architecture.md), and the reasoning behind it in the [decision records](docs/adr).
 
-| | Chrome, Edge | Firefox | Safari |
-|---|---|---|---|
-| Send and receive | Tested | Tested | Not tested yet |
-| Save straight into a chosen folder | Yes | Uses downloads | Uses downloads |
+## Security
 
-Phones are not covered by the automated tests yet.
+| Concern | Protection |
+|---|---|
+| Reading files in transit | WebRTC encryption between the two browsers |
+| A tampered introduction server | A six-digit number bound to both connection certificates, compared once per device |
+| Impersonating a known device | A key pair per browser whose private key cannot be exported |
+| Guessing a room code | Request limits, an optional PIN, and consent before any file |
+| Guessing a share link | A secret in the link that never reaches the server |
+| Harmful text or code | Displayed as plain content, never executed |
 
-## Good to know
+## Built with
 
-**Security**
+| Layer | Technology |
+|---|---|
+| Interface | React 19, TypeScript, Tailwind CSS 4, Vite |
+| Transfer | WebRTC data channels, Web Crypto, origin private file system |
+| Backend | Cloudflare Pages, Workers and Durable Objects |
+| Quality | Vitest, Playwright, Biome, GitHub Actions |
 
-- Until you verify a device, you trust the server that introduced it. A tampered server could place itself between two devices, and comparing the number rules that out.
-- Anyone with the room code can join. Files need your consent. Text up to 1 MB appears at once, and is only displayed, never run.
-- Treat a share link like the files themselves. *Ask me before each download* limits who gets them.
-- A device you connect to can recognise this browser again later.
+The protocol is an independent package, tested against lost and damaged messages. The complete app is tested in real Chromium and Firefox browsers on every change, and each release to production has to pass both.
 
-**Limits**
+## Compatibility
 
-- Connecting needs internet, even when the files stay on the local network.
-- Both pages must stay open during a transfer.
-- Some guest and office networks block direct connections. There is no relay, so transfers fail there and the page says so.
-- One transfer holds up to 10,000 files. Empty folders are skipped, because browsers do not report them.
-- Saved devices and history live in the browser. Clearing its data removes them, and Safari does so by itself after seven days without a visit.
+| | Chrome and Edge | Firefox | Safari |
+|---|:---:|:---:|:---:|
+| Send and receive | Tested | Tested | Not yet verified |
+| Save into a chosen folder | Yes | Downloads | Downloads |
+
+LocalSync needs internet access to introduce devices, and a network that allows direct connections between them. Transfers last as long as both pages are open.
+
+## Roadmap
+
+- [x] Direct transfers with verification and resume
+- [x] Folders, text and code
+- [x] Verified devices and private rooms
+- [x] Share links and history
+- [x] New interface in light and dark
+- [ ] Installable app with Android share menu support
+- [ ] More languages
+- [ ] Verified support for Safari and mobile browsers
 
 ## Development
 
-Needs Node.js 24.
+Requires Node.js 24.
 
 ```bash
 npm ci
 npm run dev:worker   # rooms, http://localhost:8787
-npm run dev:web      # the page with hot reload, http://localhost:5173
+npm run dev:web      # interface, http://localhost:5173
 ```
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `npm run lint` | Check style and common mistakes |
-| `npm run typecheck` | Check types |
-| `npm test` | Test the transfer protocol |
-| `npm run test:e2e` | Test in real browsers against the real Worker. Run `npx playwright install chromium firefox` once first |
-| `npm run deploy` | Deploy the rooms, then the page. Needs `npx wrangler login` |
-
-GitHub Actions runs all of these checks on every pull request. A push to `master` also deploys, once the repository has the secrets `CLOUDFLARE_API_TOKEN` (permission to edit Workers and Pages) and `CLOUDFLARE_ACCOUNT_ID`.
-
-Browsers allow the required features only over HTTPS or on `localhost`, so deploy to try it on a phone.
+| `npm run lint` | Style and static checks |
+| `npm run typecheck` | Type checks |
+| `npm test` | Protocol tests |
+| `npm run test:e2e` | Browser tests in Chromium and Firefox |
+| `npm run build` | Production build |
 
 ```
-packages/protocol/   transfer protocol and message formats, no browser needed
-apps/web/            React page, WebRTC and storage (Cloudflare Pages)
-apps/worker/         room introductions (Cloudflare Worker and Durable Object)
+packages/protocol/   transfer protocol and message formats
+apps/web/            interface, WebRTC and storage
+apps/worker/         rooms and device introduction
 e2e/                 browser tests
 docs/                architecture, decisions and images
 ```
 
-The earlier .NET daemon is preserved at the tag `daemon-v0`.
+## License
 
-## Licence
-
-[MIT](LICENSE). The page also ships [Open Sans](https://github.com/googlefonts/opensans) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).
+Released under the [MIT License](LICENSE). Includes [Open Sans](https://github.com/googlefonts/opensans) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).
