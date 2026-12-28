@@ -1,0 +1,259 @@
+@import "tailwindcss";
+@import "@fontsource-variable/open-sans";
+
+/* Most colours are the light and dark values of AWS's open Cloudscape design tokens. */
+@theme {
+  --font-sans: "Open Sans Variable", "Helvetica Neue", Roboto, Arial, sans-serif;
+
+  /* The bar at the top is dark in both themes. */
+  --color-topbar: #0f141a;
+  --color-on-topbar: #f9f9fa;
+
+  --color-background: #ffffff;
+  --color-foreground: #0f141a;
+  --color-heading: #0f141a;
+  --color-card: #ffffff;
+  --color-muted: #f4f4f8;
+  --color-muted-foreground: #424650;
+  --color-border: #c6c6cd;
+  --color-input: #8c8c94;
+  --color-primary: #006ce0;
+  --color-primary-hover: #002b66;
+  --color-on-primary: #ffffff;
+  --color-tint: #f0fbff;
+  --color-track: #ebebf0;
+  --color-destructive: #db0000;
+  --color-success: #00802f;
+  --color-warning: #855900;
+  --color-kind-document: #3759ce;
+  --color-kind-pdf: #c33d69;
+  --color-kind-media: #8456ce;
+  --color-kind-other: #018977;
+  --color-code-comment: #5b5e67;
+  --color-code-keyword: #7440c4;
+  --color-code-string: #00702a;
+  --color-code-number: #a3410a;
+  --color-code-title: #0058b8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #161d26;
+    --color-foreground: #c6c6cd;
+    --color-heading: #ebebf0;
+    --color-card: #161d26;
+    --color-muted: #232b37;
+    --color-muted-foreground: #b4b4bb;
+    --color-border: #424650;
+    --color-input: #7d808a;
+    --color-primary: #42b4ff;
+    --color-primary-hover: #75cfff;
+    --color-on-primary: #0f141a;
+    --color-tint: #1b2a3c;
+    --color-track: #333843;
+    --color-destructive: #ff7a7a;
+    --color-success: #2bb534;
+    --color-warning: #fbd332;
+    --color-kind-document: #8ea9ff;
+    --color-kind-pdf: #e07f9d;
+    --color-kind-media: #b088f5;
+    --color-kind-other: #2ea597;
+    --color-code-comment: #a4a4ad;
+    --color-code-keyword: #c5a5fa;
+    --color-code-string: #6fd67a;
+    --color-code-number: #f0a070;
+    --color-code-title: #75cfff;
+  }
+}
+
+/*
+ * Squircle corners. Chromium draws them itself. Elsewhere `sq` boxes are painted
+ * by two clipped layers, so that focus outlines outside the box stay visible.
+ * Fields and scrolling boxes cannot have such layers and get round corners there.
+ */
+@layer components {
+  .sq,
+  .sq-simple {
+    --sq-fill: transparent;
+    --sq-line: transparent;
+    --sq-width: 1px;
+    --sq-radius: 18px;
+    border: var(--sq-width) solid var(--sq-line);
+    border-radius: calc(var(--sq-radius) * 0.6);
+    background-color: var(--sq-fill);
+  }
+
+  .sq-card {
+    --sq-fill: var(--color-card);
+    --sq-line: var(--color-border);
+    --sq-radius: 28px;
+  }
+
+  .sq-active {
+    --sq-fill: var(--color-tint);
+    --sq-line: var(--color-primary);
+    --sq-width: 2px;
+  }
+
+  .sq-tile {
+    --sq-fill: var(--color-muted);
+  }
+
+  .sq-primary {
+    --sq-fill: var(--color-primary);
+    --sq-line: var(--color-primary);
+    --sq-width: 2px;
+  }
+
+  .sq-quiet {
+    --sq-fill: var(--color-card);
+    --sq-line: var(--color-primary);
+    --sq-width: 2px;
+  }
+
+  .sq-field {
+    --sq-fill: var(--color-card);
+    --sq-line: var(--color-input);
+    --sq-radius: 16px;
+  }
+
+  @media (hover: hover) {
+    .sq-primary:enabled:hover {
+      --sq-fill: var(--color-primary-hover);
+      --sq-line: var(--color-primary-hover);
+    }
+
+    .sq-quiet:not(:disabled):hover {
+      --sq-fill: var(--color-tint);
+    }
+  }
+
+  @supports (corner-shape: squircle) {
+    .sq,
+    .sq-simple {
+      border-radius: var(--sq-radius);
+      corner-shape: squircle;
+    }
+  }
+
+  @supports not (corner-shape: squircle) {
+    .sq {
+      position: relative;
+      isolation: isolate;
+      border-color: transparent;
+      background-color: transparent;
+    }
+
+    .sq::before,
+    .sq::after {
+      --r: var(--sq-radius);
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: calc(-1 * var(--sq-width));
+      background-color: var(--sq-line);
+      clip-path: polygon(
+        0 calc(var(--r) * 1),
+        calc(var(--r) * 0.006) calc(var(--r) * 0.604),
+        calc(var(--r) * 0.025) calc(var(--r) * 0.444),
+        calc(var(--r) * 0.056) calc(var(--r) * 0.326),
+        calc(var(--r) * 0.101) calc(var(--r) * 0.233),
+        calc(var(--r) * 0.159) calc(var(--r) * 0.159),
+        calc(var(--r) * 0.233) calc(var(--r) * 0.101),
+        calc(var(--r) * 0.326) calc(var(--r) * 0.056),
+        calc(var(--r) * 0.444) calc(var(--r) * 0.025),
+        calc(var(--r) * 0.604) calc(var(--r) * 0.006),
+        calc(var(--r) * 1) 0,
+        calc(100% - var(--r) * 1) 0,
+        calc(100% - var(--r) * 0.604) calc(var(--r) * 0.006),
+        calc(100% - var(--r) * 0.444) calc(var(--r) * 0.025),
+        calc(100% - var(--r) * 0.326) calc(var(--r) * 0.056),
+        calc(100% - var(--r) * 0.233) calc(var(--r) * 0.101),
+        calc(100% - var(--r) * 0.159) calc(var(--r) * 0.159),
+        calc(100% - var(--r) * 0.101) calc(var(--r) * 0.233),
+        calc(100% - var(--r) * 0.056) calc(var(--r) * 0.326),
+        calc(100% - var(--r) * 0.025) calc(var(--r) * 0.444),
+        calc(100% - var(--r) * 0.006) calc(var(--r) * 0.604),
+        100% calc(var(--r) * 1),
+        100% calc(100% - var(--r) * 1),
+        calc(100% - var(--r) * 0.006) calc(100% - var(--r) * 0.604),
+        calc(100% - var(--r) * 0.025) calc(100% - var(--r) * 0.444),
+        calc(100% - var(--r) * 0.056) calc(100% - var(--r) * 0.326),
+        calc(100% - var(--r) * 0.101) calc(100% - var(--r) * 0.233),
+        calc(100% - var(--r) * 0.159) calc(100% - var(--r) * 0.159),
+        calc(100% - var(--r) * 0.233) calc(100% - var(--r) * 0.101),
+        calc(100% - var(--r) * 0.326) calc(100% - var(--r) * 0.056),
+        calc(100% - var(--r) * 0.444) calc(100% - var(--r) * 0.025),
+        calc(100% - var(--r) * 0.604) calc(100% - var(--r) * 0.006),
+        calc(100% - var(--r) * 1) 100%,
+        calc(var(--r) * 1) 100%,
+        calc(var(--r) * 0.604) calc(100% - var(--r) * 0.006),
+        calc(var(--r) * 0.444) calc(100% - var(--r) * 0.025),
+        calc(var(--r) * 0.326) calc(100% - var(--r) * 0.056),
+        calc(var(--r) * 0.233) calc(100% - var(--r) * 0.101),
+        calc(var(--r) * 0.159) calc(100% - var(--r) * 0.159),
+        calc(var(--r) * 0.101) calc(100% - var(--r) * 0.233),
+        calc(var(--r) * 0.056) calc(100% - var(--r) * 0.326),
+        calc(var(--r) * 0.025) calc(100% - var(--r) * 0.444),
+        calc(var(--r) * 0.006) calc(100% - var(--r) * 0.604),
+        0 calc(100% - var(--r) * 1)
+      );
+    }
+
+    .sq::after {
+      --r: calc(var(--sq-radius) - var(--sq-width));
+      inset: 0;
+      background-color: var(--sq-fill);
+    }
+  }
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+/* Native option lists ignore the page colours. */
+option {
+  background: var(--color-card);
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--color-code-comment);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-name,
+.hljs-section {
+  color: var(--color-code-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute {
+  color: var(--color-code-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--color-code-number);
+}
+
+.hljs-title,
+.hljs-type,
+.hljs-built_in,
+.hljs-attr,
+.hljs-property {
+  color: var(--color-code-title);
+}
+
+.hljs-deletion {
+  color: var(--color-destructive);
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@localsync/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b && tsc -p tsconfig.functions.json",
+    "deploy": "wrangler pages deploy --branch master --commit-dirty=true"
+  },
+  "dependencies": {
+    "@fontsource-variable/open-sans": "^6.0.1",
+    "@localsync/protocol": "*",
+    "lowlight": "^3.3.0",
+    "lucide-react": "^1.96.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.4",
+    "@types/node": "^24.12.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "tailwindcss": "^4.2.4",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.10"
+  }
+}

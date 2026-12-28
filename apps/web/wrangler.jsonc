@@ -1,0 +1,9 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Cloudflare Pages, because only Pages gives a free pages.dev address.
+  "name": "localsync",
+  "pages_build_output_dir": "dist",
+  "compatibility_date": "2026-12-01",
+  // Pages cannot define Durable Objects, so rooms live in apps/worker.
+  "services": [{ "binding": "API", "service": "localsync-rooms" }]
+}

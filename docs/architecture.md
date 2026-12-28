@@ -1,97 +1,133 @@
 # Architecture
 
-## Project graph
-
 ```
-Core          →  (nothing but the BCL)
-Infrastructure→  Core
-Api           →  Core, Infrastructure
+browser A ── WebSocket ──► Pages ► Worker ► Room (Durable Object) ◄── ... ── browser B
+    └───────────────── WebRTC data channels, file data only ─────────────────────┘
 ```
 
-Target state, as projects land:
+The page is on Cloudflare Pages, which gives it the free `localsync.pages.dev`
+address. Pages cannot define Durable Objects, so rooms are in a separate Worker
+with no public address. A small Pages function passes `/api` requests to it.
+
+## Rules
+
+1. `packages/protocol` knows nothing about WebRTC, React or Cloudflare. It works
+   on a `Channel` interface, so tests can drop and damage messages at will.
+2. The Worker never sees file names, sizes or contents. It relays opaque
+   connection messages.
+3. Anything from another device is untrusted. `decode` and `parseClientMessage`
+   validate it before use.
+
+## Rooms
+
+A room is one Durable Object named by its code. It uses WebSocket hibernation,
+so idle rooms cost nothing, and it deletes itself 10 minutes after it empties.
+Requests are limited per IP address. Cloudflare's counter is approximate: with a
+limit of 60 a minute, a live test got a few hundred through before refusals
+began. Finding one of about 890 million codes is still impractical from one
+address, but the code is an invitation, not strong protection.
+
+The room derives each member's id from a secret held by that tab. Members see
+only the id, so one cannot pose as another.
+
+## Connections
+
+The member with the smaller id always starts the connection, so two offers can
+never collide. A connection is never repaired: when it dies, a new one with a
+new id replaces it, and late messages for the old one are ignored.
+
+## Identity
+
+Each browser has a P-256 key pair whose private key cannot be exported. When a
+connection opens, both sides run `introduce` on it (`identity.ts`):
 
 ```
-Core          →  (nothing but the BCL)
-Protocol      →  Core
-Infrastructure→  Core, Protocol
-Host          →  Core, Protocol, Infrastructure  + FrameworkReference AspNetCore
-WebUi         →  (nothing)
-Cli           →  Host, WebUi
-Mobile        →  Core, Protocol, Infrastructure
+initiator                      responder
+hash(key, nonce, name) ──►
+                       ◄──     key, nonce, name
+key, nonce, name, proof ─►
+                       ◄──     proof
 ```
 
-## Dependency rules
+- Everything is computed over the certificate fingerprints that each side sees.
+  A server that inserts itself has to change those, so the results differ.
+- The six-digit number comes from both nonces. The first message fixes one of
+  them before the other is known, so an attacker gets one blind guess in a
+  million, not a search.
+- The proof is a hash keyed with the shared secret of the two key pairs. It shows
+  that a remembered device is really there, without comparing numbers again.
+- Trust belongs to one connection. A new connection has to prove itself again.
+- A person's answer counts only for the number that was on the screen.
+- The same shared secret gives a room code that only this pair can compute. That
+  room exists on demand, so remembered devices need no scan.
 
-These are rules, not preferences. Each one is (or will be) enforced by a
-`NetArchTest` assertion in `tests/LocalSync.Core.Tests`, because a rule written
-only in a markdown file demonstrably does not hold.
+A room PIN is checked by the room. It keeps out people who learn the code, not
+the server. After ten wrong tries the room refuses everyone new for a minute.
 
-1. **`Core` references nothing outside the base class library.** No
-   `PackageReference`, no `ProjectReference`, and never `Microsoft.AspNetCore.*`.
-   This is what keeps the assembly consumable by the MAUI head.
-2. **`Infrastructure` must not reference `Microsoft.AspNetCore.*`.** Anything
-   needing `HttpContext` belongs in `Host`.
-3. **`Mobile` must never reference `Host`, `WebUi`, or `Cli`.**
-4. **`WebUi` is referenced by `Cli` alone.** If `Host` referenced it, every
-   `dotnet test` would trigger an `npm install`.
-5. **No `DateTime.UtcNow` in `Core`.** Inject `TimeProvider`; every TTL,
-   timeout, retry backoff and expiry in this system is time-driven and must be
-   testable with `FakeTimeProvider`.
+## Share links
 
-## NativeAOT
+A share link is a room with one host and up to seven guests:
+`#get-<room code>-<host id>-<secret>`. Everything after `#` stays in the browser,
+so the server never learns the secret.
 
-The desktop daemon ships as a trimmed, single-file NativeAOT binary. That
-constraint propagates further than it first appears:
+- Both sides mix the secret into the introduction. A guest who only guessed the
+  room code cannot finish it, and neither can a server that inserts itself.
+- The host sends nothing before the introduction has succeeded, and accepts
+  nothing from guests.
+- Guests connect only to the host id in the link, never to each other.
+- A guest who reloads counts as new. An unfinished batch continues instead of
+  being sent a second time.
 
-- **MVC is unsupported under NativeAOT.** `[ApiController]`, `[FromForm]` and
-  `IFormFile` all bind by reflection, so the HTTP surface must be Minimal APIs.
-- **SignalR is only partially supported**, and strongly-typed hubs not at all.
-  The realtime channel is Server-Sent Events instead, which also removes a
-  client-side dependency from the zero-install browser bundle.
-- **`Serilog.Settings.Configuration` is not trim-compatible.** Logging is
-  configured in code, never from `appsettings`.
+## Transfers
 
-`src/Directory.Build.props` sets `IsAotCompatible=true` on every project under
-`src/`, which enables the trim, AOT and single-file analyzers. Combined with
-`TreatWarningsAsErrors`, IL2xxx/IL3xxx diagnostics surface at `dotnet build` on
-a developer machine rather than at `dotnet publish` in a release job weeks
-later. Opt-outs are permitted but must carry a comment saying why and when they
-go away — see `src/LocalSync.Api/LocalSync.Api.csproj`.
+A selection of files is one batch. A batch channel asks for consent and stays
+open until the batch ends. Each file then has its own channel, three at a time.
 
-## Listeners
+```
+sender                          receiver
+batch, entries...   ─────►      asks the person, who may choose and rename
+                    ◄─────      choose { ranges }  or  decline
 
-The daemon exposes four distinct surfaces. Two TLS configurations are required
-rather than merely convenient: compat peers cannot present a client
-certificate, so `ClientCertificateRequired` must differ per listener.
+   per chosen file, on its own channel
+   offer            ─────►
+                    ◄─────      accept { fromBlock }
+   block { sha256 } + bytes ►   verify, write to disk
+                    ◄─────      ack ... done
 
-| Port | TLS | Client cert | Serves |
-|---|---|---|---|
-| `53318` | 1.3 | Required | `/api/localsync/v1/*` — native peers |
-| `53317` | 1.2+ | Not requested | `/api/localsend/v2/*` — LocalSend compat |
-| `53319` | 1.2+ self-signed | Not requested | `/b/*` — guest browser |
-| UDS / named pipe | — | OS file mode | CLI control plane |
+finish              ─────►      anything still missing has failed
+                    ◄─────      done
+```
 
-Native and compat requests are distinguished by *listener plus validated client
-certificate*, never by a request header, which would be spoofable.
+- At most 8 blocks of 1 MiB per file are unacknowledged. This bounds receiver
+  memory, and a sender that ignores it is disconnected.
+- A block is acknowledged after it is verified and written, so progress on the
+  sender is true progress.
+- When any channel drops, the sender offers the whole batch again with the same
+  id. The receiver repeats its answer without asking the person, and `fromBlock`
+  names the first missing block of each file. After a reload the receiver has
+  nothing, so it asks again and says `resumed: false`.
+- New names stay on the receiver. The sender only learns which files were chosen.
+- Sending to several devices makes one independent batch for each.
 
-## Trust model
+Text has its own channel, marked `kind: text`. It skips the question and stays in
+memory. Text over 1 MiB is refused. Received code is shown through React
+elements, never as HTML.
 
-Device identity is an ECDSA P-256 key pair generated on first run.
-`DeviceId = SHA-256(SubjectPublicKeyInfo)`.
+Up to 10 loose files are saved one by one. Folders and larger selections become
+one ZIP, because a page cannot create folders and Chromium drops downloads past
+ten. The ZIP is not compressed: it is a list of headers around the stored files,
+so building it copies nothing.
 
-The **SPKI** is pinned, not the certificate. Pinning a certificate hash — as
-LocalSend does — means certificate renewal changes the device's identity and
-forces every peer to re-pair. Pinning the public key lets certificates rotate
-freely while pairings survive indefinitely.
+Where the browser allows it, the person can choose a folder instead. Files are
+then written there directly, folders included, and never replace an existing
+file. A file whose name the browser refuses there is downloaded.
 
-Discovery is unauthenticated by construction and always will be, so nothing
-arriving over multicast may be an input to an authorization decision. An
-advertised device ID is used only to look up an already-pinned key and to pick
-a candidate address. A known ID appearing at a new address is normal (DHCP); a
-known ID presenting a *different key* is an attack or a reinstall and requires
-explicit re-pairing, never a silent trust-on-first-use update.
+Other received files go to the browser's private storage through one worker, then
+to the downloads folder. Each tab locks its own storage folder, and the next page load
+deletes folders whose tab is gone.
 
-## Further reading
+## History
 
-- [`adr/`](adr/) — numbered decision records
-- [`protocol/`](protocol/) — the native wire protocol and LocalSend compat notes
+Finished transfers are listed in a database of their own, at most 500, with name,
+size, device and time. The content of a text is never stored. The database is
+apart from the one with the device keys, so changing one never blocks the other.

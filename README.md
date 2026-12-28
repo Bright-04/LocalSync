@@ -1,98 +1,133 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="88" alt="">
+
 # LocalSync
 
-LAN-first peer-to-peer file transfer. Devices find each other on the local
-network and send files directly, with no cloud, no account, and no relay.
+**Send files, folders, text and code straight between nearby devices, from a web page.**
 
-> **Status: early development.** The repository is being restructured from a
-> prototype into a working product. The table below is the honest state of play —
-> nothing is listed as shipped until a test asserts it.
+Scan a QR code and send. No app, no account, no upload.
 
-## Feature status
+[![Open LocalSync](https://img.shields.io/badge/Open-localsync.pages.dev-006ce0?style=for-the-badge)](https://localsync.pages.dev)
 
-| Capability | Status |
-|---|---|
-| Peer discovery on the LAN | 🚧 In progress — being rewritten as a UDP multicast responder |
-| One-shot file send / receive | 🚧 In progress |
-| Web dashboard | 🚧 In progress |
-| Resumable transfers | 📋 Planned |
-| Pinned public-key device pairing (QR + short code) | 📋 Planned |
-| Headless daemon + CLI + REST API | 📋 Planned |
-| Parallel multi-stream transfer | 📋 Planned |
-| Zero-install browser receive | 📋 Planned |
-| LocalSend v2.2 interoperability | 📋 Planned |
-| Mobile (Android / iOS) | 📋 Planned |
-| Continuous folder sync | 📋 Planned — deferred past v1 |
+[![CI](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Bright-04/LocalSync/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-00802f)](LICENSE)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61dafb)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-0f172a?logo=tailwindcss&logoColor=38bdf8)
+![WebRTC](https://img.shields.io/badge/WebRTC-333333?logo=webrtc&logoColor=white)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-f38020?logo=cloudflare&logoColor=white)
 
-Nothing above is shipped yet. Do not use this for data you care about.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img src="docs/images/hero-light.png" width="860" alt="A laptop sending a folder of 24 photos to a phone, with progress shown on both screens">
+</picture>
 
-## Design goals
+</div>
 
-- **Lightweight** — a single self-contained binary per platform, no runtime install.
-- **MITM-proof** — device identity is a pinned public key, confirmed out-of-band
-  by QR scan or a short code. Discovery announcements are treated as routing
-  hints, never as trust inputs.
-- **Broadly cross-platform** — Windows, macOS, Linux, Android, iOS.
-- **Interoperable** — speaks the LocalSend v2.2 protocol alongside its own.
+## Features
 
-See [`docs/architecture.md`](docs/architecture.md) for the project layout and
-dependency rules, and [`docs/adr/`](docs/adr/) for the reasoning behind the
-significant decisions.
+- **Direct transfers.** Files travel from browser to browser over an encrypted connection. They never pass through a server.
+- **More than files.** Send whole folders, text, or code with highlighting. Paste and drag and drop work too.
+- **You decide what arrives.** Accept, decline, pick single files or rename them first.
+- **Checked and resumable.** Every 1 MiB block is verified with SHA-256, and a dropped connection continues where it stopped.
+- **Verified devices.** Compare one number on both screens, once. After that the devices connect without a code.
+- **Share by link.** Give files to up to 7 people at a time, for as long as your page stays open.
+- **Several devices at once.** A room holds up to 8, with an optional PIN.
+- **Light and dark.** Follows the device's setting.
 
-## Prerequisites
+## A closer look
 
-| Tool | Version | Notes |
-|---|---|---|
-| .NET SDK | 10.0.100 or later in that feature band | Pinned by `global.json`. Install the official package from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0) rather than a package manager. |
-| Node.js | 24 | Pinned by `.nvmrc`. Only needed to work on the web UI. |
+<table>
+  <tr>
+    <th>Start</th>
+    <th>Verify</th>
+    <th>Receive</th>
+    <th>Share by link</th>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png"><img src="docs/images/home-light.png" width="200" alt="Start page with a saved device and a button to create a room"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/verify-dark.png"><img src="docs/images/verify-light.png" width="200" alt="A six-digit number to compare on both devices"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/incoming-dark.png"><img src="docs/images/incoming-light.png" width="200" alt="An incoming folder with buttons to accept, decline, choose or rename"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/link-dark.png"><img src="docs/images/link-light.png" width="200" alt="A share link shown as a QR code"></picture></td>
+  </tr>
+</table>
 
-## Building
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant A as Laptop
+    participant R as Room (Cloudflare)
+    participant B as Phone
+    A->>R: Create a room
+    B->>R: Join by QR code or short code
+    R-->>A: Introduce
+    R-->>B: Introduce
+    A->>B: Files, directly over WebRTC
+    Note over A,B: The room never sees file names, sizes or contents
+```
+
+The page runs on Cloudflare Pages. Each room is one Durable Object that only introduces the devices, and it deletes itself 10 minutes after everyone leaves. [Architecture](docs/architecture.md) has the details, and [the decision records](docs/adr) explain why it is built this way.
+
+## Browser support
+
+| | Chrome, Edge | Firefox | Safari |
+|---|---|---|---|
+| Send and receive | Tested | Tested | Not tested yet |
+| Save straight into a chosen folder | Yes | Uses downloads | Uses downloads |
+
+Phones are not covered by the automated tests yet.
+
+## Good to know
+
+**Security**
+
+- Until you verify a device, you trust the server that introduced it. A tampered server could place itself between two devices, and comparing the number rules that out.
+- Anyone with the room code can join. Files need your consent. Text up to 1 MB appears at once, and is only displayed, never run.
+- Treat a share link like the files themselves. *Ask me before each download* limits who gets them.
+- A device you connect to can recognise this browser again later.
+
+**Limits**
+
+- Connecting needs internet, even when the files stay on the local network.
+- Both pages must stay open during a transfer.
+- Some guest and office networks block direct connections. There is no relay, so transfers fail there and the page says so.
+- One transfer holds up to 10,000 files. Empty folders are skipped, because browsers do not report them.
+- Saved devices and history live in the browser. Clearing its data removes them, and Safari does so by itself after seven days without a visit.
+
+## Development
+
+Needs Node.js 24.
 
 ```bash
-# Backend
-dotnet restore
-dotnet build
-dotnet test
-
-# Web UI
-cd web/localsync-ui
 npm ci
-npm run build
+npm run dev:worker   # rooms, http://localhost:8787
+npm run dev:web      # the page with hot reload, http://localhost:5173
 ```
 
-## Developing the web UI
+| Command | What it does |
+|---|---|
+| `npm run lint` | Check style and common mistakes |
+| `npm run typecheck` | Check types |
+| `npm test` | Test the transfer protocol |
+| `npm run test:e2e` | Test in real browsers against the real Worker. Run `npx playwright install chromium firefox` once first |
+| `npm run deploy` | Deploy the rooms, then the page. Needs `npx wrangler login` |
 
-The dev server proxies API and event-stream traffic to a locally running
-daemon, so hot reload works without rebuilding the backend:
+GitHub Actions runs all of these checks on every pull request. A push to `master` also deploys, once the repository has the secrets `CLOUDFLARE_API_TOKEN` (permission to edit Workers and Pages) and `CLOUDFLARE_ACCOUNT_ID`.
 
-```bash
-cd web/localsync-ui
-npm run dev      # http://localhost:5173
-npm run lint     # Biome: format + lint in one pass
-npm run format   # apply formatting
-```
-
-## Repository layout
+Browsers allow the required features only over HTTPS or on `localhost`, so deploy to try it on a phone.
 
 ```
-src/LocalSync.Core/            domain models and interfaces, BCL only
-src/LocalSync.Infrastructure/  discovery, transport, storage
-src/LocalSync.Api/             HTTP host (being split into Host + Cli)
-tests/                         test projects
-web/localsync-ui/              React + Vite dashboard
-docs/                          architecture, ADRs, protocol specs
+packages/protocol/   transfer protocol and message formats, no browser needed
+apps/web/            React page, WebRTC and storage (Cloudflare Pages)
+apps/worker/         room introductions (Cloudflare Worker and Durable Object)
+e2e/                 browser tests
+docs/                architecture, decisions and images
 ```
 
-`LocalSync.Core` deliberately references nothing outside the base class
-library, so the same assembly can be consumed by the mobile head. That rule is
-enforced by a test, not by convention.
-
-## Continuous integration
-
-[`.github/workflows/pr.yml`](.github/workflows/pr.yml) runs on every pull
-request: restore, format check, build, test, an AOT analyzer pass over the
-libraries, the web lint/typecheck/build, and a documentation lint that fails if
-this file drifts from reality.
+The earlier .NET daemon is preserved at the tag `daemon-v0`.
 
 ## Licence
 
-Not yet chosen.
+[MIT](LICENSE). The page also ships [Open Sans](https://github.com/googlefonts/opensans) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).
