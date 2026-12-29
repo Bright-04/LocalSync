@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join as joinPath } from 'node:path';
 import { type Download, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { dropConnectionOnce, join, sendFiles, twoDevices } from './devices.ts';
+import { dropConnectionOnce, join, panel, sendFiles, twoDevices } from './devices.ts';
 
 const MB = 1024 * 1024;
 const accept = (page: Page) => page.getByRole('button', { name: 'Accept', exact: true });
@@ -18,11 +18,11 @@ async function writeTree(root: string, tree: Record<string, Buffer>) {
 
 async function sendFolder(page: Page, folder: string) {
   await page
-    .getByLabel('Files for Phone')
+    .getByLabel('Files to send')
     .setInputFiles({ name: 'mistake.txt', mimeType: 'text/plain', buffer: Buffer.from('no') });
   await page.getByRole('button', { name: 'Remove mistake.txt' }).click();
   await page.getByLabel('More folders').setInputFiles(folder);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Send', exact: true }).click();
 }
 
 async function expectZip(download: Download, tree: Record<string, Buffer>) {
@@ -45,8 +45,8 @@ test('sends a folder, and the receiver chooses and renames', async ({ browser },
   });
   await sendFolder(sender, info.outputPath('trip'));
 
-  await expect(receiver.getByText('trip', { exact: true })).toBeVisible();
-  await expect(receiver.getByText('4 files')).toBeVisible();
+  await expect(receiver.getByTestId('card').getByText('trip', { exact: true })).toBeVisible();
+  await expect(receiver.getByTestId('card')).toContainText('From Laptop · 4 files');
   await receiver.getByRole('button', { name: 'Choose or rename' }).click();
   await receiver.getByLabel('Receive trip/unwanted.bin').uncheck();
   await receiver.getByLabel('Name for trip/day 1/photo.jpg').fill('../best.jpg');
@@ -73,10 +73,11 @@ test('sends to two devices, who answer separately', async ({ browser }) => {
   await expect(sender.getByText('Connected directly')).toHaveCount(2, { timeout: 20_000 });
 
   await sender
-    .getByLabel('Files for Phone')
+    .getByLabel('Files to send')
     .setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') });
+  await sender.getByRole('checkbox', { name: 'Phone' }).check();
   await sender.getByRole('checkbox', { name: 'Tablet' }).check();
-  await sender.getByRole('button', { name: 'Send', exact: true }).click();
+  await panel(sender).getByRole('button', { name: 'Send', exact: true }).click();
 
   await accept(receiver).click();
   await tablet.getByRole('button', { name: 'Decline' }).click();
@@ -158,7 +159,7 @@ test('asks again when the receiver reloads halfway', async ({ browser }, info) =
   await writeFile(info.outputPath('big.bin'), data);
   await sendFiles(sender, info.outputPath('big.bin'));
   await accept(receiver).click();
-  await expect(receiver.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', '0');
+  await expect(receiver.getByText(/^[1-9]\d?%/)).toBeVisible();
   await receiver.reload();
 
   const download = receiver.waitForEvent('download');

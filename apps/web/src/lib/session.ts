@@ -25,7 +25,7 @@ export interface PeerView {
   /** The number to compare. Missing until the other device has proved its key. */
   code?: string;
   /** Set when a person has verified this device before. */
-  trusted?: { autoAccept: boolean };
+  trusted?: { key: string; autoAccept: boolean };
   /** Why a share link gives nothing. */
   refused?: 'proof' | 'person';
 }
@@ -156,28 +156,29 @@ export class Session {
     void this.#wakeLock?.then((lock) => lock?.release());
   }
 
-  /** Offers the files to each peer, who answers separately. */
-  sendFiles(peerIds: readonly string[], picked: readonly Picked[]): void {
+  /** Offers the files to each peer, who answers separately. Returns the new items. */
+  sendFiles(peerIds: readonly string[], picked: readonly Picked[]): string[] {
     const entries = picked.map(({ path, file }) => ({ path: safePath(path), size: file.size }));
-    for (const peer of this.#reachable(peerIds)) {
+    return this.#reachable(peerIds).map((peer) => {
       const item = new Item(outgoing(peer), entries, () => this.#changed());
       this.#add(item);
       void sendBatch(item, picked, this.#linkTo, this.#slots);
-    }
+      return item.id;
+    });
   }
 
-  /** Returns false when the text is too long and should be sent as a file. */
-  sendText(peerIds: readonly string[], content: string, language: string): boolean {
+  /** Returns null when the text is too long and should be sent as a file. */
+  sendText(peerIds: readonly string[], content: string, language: string): string[] | null {
     const { size } = new Blob([content]);
-    if (size > MAX_TEXT_BYTES) return false;
-    for (const peer of this.#reachable(peerIds)) {
+    if (size > MAX_TEXT_BYTES) return null;
+    return this.#reachable(peerIds).map((peer) => {
       const item = new Item({ ...outgoing(peer), text: { language, content } }, size, () =>
         this.#changed(),
       );
       this.#add(item);
       void sendText(item, this.#linkTo);
-    }
-    return true;
+      return item.id;
+    });
   }
 
   /**
@@ -458,7 +459,7 @@ export class Session {
           name: info.name,
           state,
           ...(introduction ? { code: introduction.code } : {}),
-          ...(trusted ? { trusted: { autoAccept: trusted.autoAccept } } : {}),
+          ...(trusted ? { trusted: { key: trusted.key, autoAccept: trusted.autoAccept } } : {}),
           ...(refused ? { refused } : {}),
         })),
         items: this.#items.map((item) => item.snapshot()),

@@ -20,9 +20,8 @@ export async function twoDevices(
     });
   }
 
-  await sender.goto('/');
-  await sender.getByLabel("This device's name").fill('Laptop');
-  await sender.getByRole('button', { name: 'Create a room' }).click();
+  await start(sender, 'Laptop');
+  await openItem(sender, 'Devices', 'Add a device');
   const code = await sender.getByTestId('room-code').innerText();
   await join(receiver, 'Phone', code);
   await expect(sender.getByText('Connected directly')).toBeVisible({ timeout: 20_000 });
@@ -40,18 +39,74 @@ export async function twoDevices(
   };
 }
 
-export async function join(page: Page, name: string, code: string) {
+/** Opens the start page and skips the boot. */
+export async function start(page: Page, name: string) {
+  await page.addInitScript((value) => {
+    if (!localStorage.getItem('localsync-name')) localStorage.setItem('localsync-name', value);
+  }, name);
   await page.goto('/');
-  await page.getByLabel("This device's name").fill(name);
-  await page.getByLabel('Room code').fill(code.toLowerCase());
+  await page.getByTestId('boot').click();
+}
+
+export async function join(page: Page, name: string, code: string) {
+  await start(page, name);
+  await openItem(page, 'Devices', 'Enter a room code');
+  await page.getByRole('textbox', { name: 'Room code' }).fill(code.toLowerCase());
   await page.getByRole('button', { name: 'Join' }).click();
+}
+
+/** The open panel. The menu behind it stays on the page, so buttons need this. */
+export const panel = (page: Page) => page.getByRole('dialog');
+
+/** The items of the category that is selected. */
+export const items = (page: Page) => page.getByRole('main').getByRole('listitem');
+
+export async function openCategory(page: Page, name: string) {
+  await expect(panel(page)).toHaveCount(0);
+  const button = page
+    .getByRole('main')
+    .getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) });
+  // The first and the last category can be outside a small screen, but one step brings them in.
+  await expect(async () => {
+    const { x, width } = (await button.boundingBox()) ?? { x: 0, width: 0 };
+    const right = page.viewportSize()?.width ?? 0;
+    if (x < 0) await page.keyboard.press('ArrowLeft');
+    if (x + width > right) await page.keyboard.press('ArrowRight');
+    await expect(button).toBeInViewport({ ratio: 0.9, timeout: 300 });
+  }).toPass();
+  await button.click();
+}
+
+export async function openItem(page: Page, category: string, title: string) {
+  await openCategory(page, category);
+  await page.keyboard.press('Home');
+  const button = items(page).filter({ hasText: title }).first().getByRole('button');
+  // Items below the edge of the screen come up when the selection moves down.
+  await expect(async () => {
+    try {
+      await expect(button).toBeVisible({ timeout: 800 });
+    } catch (error) {
+      await page.keyboard.press('ArrowDown');
+      throw error;
+    }
+  }).toPass();
+  await button.click();
+  await expect(panel(page)).toBeVisible();
+}
+
+/** Leaves the room, which is asked first while a device is connected. */
+export async function disconnect(page: Page, other: string) {
+  await openItem(page, 'Devices', other);
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
 }
 
 type Files = Parameters<ReturnType<Page['getByLabel']>['setInputFiles']>[0];
 
-export async function sendFiles(page: Page, files: Files) {
-  await page.getByLabel('Files for Phone').setInputFiles(files);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+export async function sendFiles(page: Page, files: Files, to = 'Phone') {
+  await page.getByLabel('Files to send').setInputFiles(files);
+  await panel(page).getByRole('checkbox', { name: to }).check();
+  await panel(page).getByRole('button', { name: 'Send', exact: true }).click();
 }
 
 /** Kills the receiver's connection once, after it has received some data. */

@@ -17,7 +17,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "test": "npm test -w @localsync/protocol",
+    "test": "npm test --workspaces --if-present",
     "test:e2e": "playwright test -c e2e",
     "deploy": "npm run build && npm run deploy -w @localsync/worker && npm run deploy -w @localsync/web"
   },

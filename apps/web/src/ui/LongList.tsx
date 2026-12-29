@@ -15,8 +15,8 @@ export function LongList<T>({
   const hidden = items.length - shown;
 
   return (
-    <div className="max-h-72 overflow-y-auto">
-      <ul className="divide-y divide-border text-sm">
+    <div>
+      <ul className="divide-y divide-border">
         {items.slice(0, shown).map((item, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: position is the only identity a file has
           <Fragment key={index}>{children(item, index)}</Fragment>

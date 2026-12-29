@@ -33,16 +33,19 @@ export function TextContent({ content, language, name }: Props) {
   };
 
   return (
-    <div className="mt-4">
+    <>
       <pre
         data-testid="text"
-        className={`max-h-96 sq-simple sq-tile overflow-auto p-4 text-sm text-foreground ${
-          language ? 'font-mono' : 'whitespace-pre-wrap font-sans [overflow-wrap:anywhere]'
+        data-scrolls
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: lets the keyboard scroll a long text
+        tabIndex={0}
+        className={`well overflow-x-auto p-4 select-text ${
+          language ? 'font-mono text-sm' : 'whitespace-pre-wrap font-sans [overflow-wrap:anywhere]'
         }`}
       >
         {language ? <Code content={content} language={language} /> : <Linked content={content} />}
       </pre>
-      <div className="mt-3 flex gap-2">
+      <div className="panel-actions">
         <button type="button" className={quietButton} onClick={() => void copy()}>
           {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Could not copy' : 'Copy'}
         </button>
@@ -50,7 +53,7 @@ export function TextContent({ content, language, name }: Props) {
           Save as file
         </button>
       </div>
-    </div>
+    </>
   );
 }
 

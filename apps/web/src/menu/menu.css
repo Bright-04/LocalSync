@@ -1,0 +1,802 @@
+:root {
+  /* The three background colours. The colour setting changes them. */
+  --sky-top: #050a52;
+  --sky-middle: #0d4f9c;
+  --sky-corner: #0b78b0;
+  --enter: 0.2s;
+  --leave: 0.13s;
+  --arrive: cubic-bezier(0.16, 0.84, 0.3, 1);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #02042c;
+}
+
+.console {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: #fff;
+  font: 400 1rem / 1.35 var(--font-sans);
+  background:
+    radial-gradient(115% 125% at 100% 100%, var(--sky-corner), transparent 72%),
+    linear-gradient(168deg, var(--sky-top), var(--sky-middle) 88%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.console button {
+  cursor: pointer;
+}
+
+.console canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* --- The cross ----------------------------------------------------------- */
+
+.cross {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity var(--enter);
+}
+
+.console[data-view="panel"] .cross {
+  opacity: 0.4;
+}
+
+.console[data-view="question"] .cross {
+  opacity: 0.2;
+}
+
+.console[data-view="boot"] .cross {
+  opacity: 0;
+}
+
+.category,
+.item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform, opacity;
+}
+
+.category {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: -36px;
+  font-size: var(--icon);
+}
+
+.category-name {
+  position: absolute;
+  top: calc(50% + var(--icon) * 0.5 + 2px);
+  font-size: var(--label);
+  font-weight: 500;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000a;
+}
+
+.badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #fff;
+  color: #0a2f5c;
+  font: 700 13px / 20px var(--font-sans);
+  text-align: center;
+}
+
+.lane {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lane > * {
+  pointer-events: auto;
+}
+
+.item > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  width: var(--row-width);
+  height: var(--row-height);
+  text-align: left;
+}
+
+.silver {
+  display: block;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+}
+
+.silver .shadow {
+  opacity: 0.4;
+  transform: translate(0.5px, 0.8px);
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: 28%;
+  font-size: var(--tile);
+}
+
+.tile[data-tinted] {
+  font-size: calc(var(--tile) * 0.58);
+}
+
+.tile::before {
+  content: "";
+  position: absolute;
+  inset: -34%;
+  z-index: -1;
+  background: radial-gradient(closest-side, #ffffffb0, #ffffff30 60%, transparent);
+  opacity: 0;
+}
+
+.item[data-selected] .tile::before {
+  opacity: 0.85;
+  animation: glow 2.6s ease-in-out infinite;
+}
+
+/* Even a small movement makes a slow device draw the whole screen again and again. */
+.console[data-busy] .item[data-selected] .tile::before {
+  animation: none;
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.tick {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  color: #00702a;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.item-title,
+.item-detail {
+  display: block;
+  overflow: hidden;
+  padding-right: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 3px #000a,
+    0 0 8px #0006;
+}
+
+.item-title {
+  font-size: var(--title);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.item-detail {
+  padding-top: 3px;
+  font-size: var(--detail);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  display: block;
+  height: 2px;
+  margin-top: 3px;
+  background: #fff;
+  box-shadow: 0 1px 3px #0007;
+}
+
+.line[data-progress] {
+  height: 4px;
+  background: #ffffff55;
+}
+
+.line > i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: left;
+}
+
+.console :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+
+.console .item > button:focus-visible,
+.console .category:focus-visible {
+  outline: none;
+}
+
+.item > button:focus-visible .tile,
+.category:focus-visible .silver {
+  outline: 2px solid #fff;
+  outline-offset: 5px;
+  border-radius: 28%;
+}
+
+/* --- Edges of the screen ------------------------------------------------- */
+
+.clock,
+.hint {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000a;
+  transition: opacity 0.4s;
+}
+
+.clock {
+  top: calc(12px + env(safe-area-inset-top));
+  font-size: clamp(14px, 1.25vmax, 20px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  font-size: 14px;
+}
+
+.hint kbd {
+  margin: 0 5px 0 12px;
+  padding: 1px 7px;
+  border: 1.5px solid #fff;
+  border-radius: 7px;
+  font: 700 13px var(--font-sans);
+}
+
+.hint .touch {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 560px) {
+  .hint .touch {
+    display: inline;
+  }
+
+  .hint .keys {
+    display: none;
+  }
+}
+
+.console:not([data-view="menu"]) :is(.clock, .hint),
+.hint[data-learned] {
+  opacity: 0;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .hint {
+    display: none;
+  }
+}
+
+.drop {
+  position: absolute;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 3px dashed #fff;
+  border-radius: 30px;
+  background: #0006;
+  font-size: 24px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* --- Panels -------------------------------------------------------------- */
+
+.panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: clamp(min(330px, 100%), 34%, 480px);
+  padding: calc(14px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right))
+    calc(18px + env(safe-area-inset-bottom) + var(--keyboard, 0px)) 22px;
+  border-left: 2px solid #ffffff3a;
+  background: #1a2a40f5;
+  animation: panel-in var(--enter) var(--arrive);
+}
+
+/* Reading text or a list of files needs more room. */
+.panel[data-wide] {
+  width: clamp(min(330px, 100%), 50%, 760px);
+}
+
+.panel[data-leaving] {
+  transform: translateX(102%);
+  transition: transform var(--leave) ease-in;
+}
+
+@keyframes panel-in {
+  from {
+    transform: translateX(102%);
+  }
+}
+
+.panel > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #ffffff59;
+}
+
+.panel h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+.panel-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -12px;
+}
+
+/* Centred while it fits, and scrolling from the top when it does not. */
+.panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-inline: -6px;
+  padding: 10px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel-body > .stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.6vh, 14px);
+  width: 100%;
+  margin-block: auto;
+}
+
+.panel[data-question] {
+  width: 100%;
+  align-items: center;
+  border: 0;
+  background: #000000b8;
+  animation-name: appear;
+}
+
+.panel[data-question][data-leaving] {
+  opacity: 0;
+  transform: none;
+  transition: opacity var(--leave);
+}
+
+.panel[data-question] > header {
+  align-self: stretch;
+  border: 0;
+}
+
+.panel[data-question] .panel-body {
+  align-items: center;
+  align-self: stretch;
+  text-align: center;
+}
+
+.panel[data-question] .stack {
+  align-items: center;
+  max-width: 560px;
+  padding-bottom: min(44px, 6vh);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 16px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.button-go {
+  background: #ffffff2e;
+}
+
+.button-row {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+
+.button:focus,
+.button:not(:disabled):active {
+  background: #ffffff3d;
+}
+
+@media (hover: hover) {
+  .button:not(:disabled):hover {
+    background: #ffffff3d;
+  }
+}
+
+.console .button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.panel[data-question] .button {
+  width: min(230px, 100%);
+  border-radius: 0;
+}
+
+.panel[data-question] .button:focus {
+  background: #ffffff33;
+  box-shadow: inset 0 -2px #fff;
+}
+
+/* Stays in view below a long list or text. */
+.panel-actions {
+  position: sticky;
+  bottom: -10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+  background: #1a2a40;
+}
+
+.panel-actions > .button {
+  flex: 1 1 auto;
+}
+
+.field {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid #ffffff90;
+  border-radius: 14px;
+  background: #0003;
+  color: #fff;
+  /* Below 16px, iPhones zoom the page when a field gets focus. */
+  font-size: 16px;
+}
+
+.field::placeholder {
+  color: #ffffffb0;
+}
+
+.well {
+  border-radius: 14px;
+  background: #0000004d;
+}
+
+.big-code {
+  font-size: clamp(28px, 8vh, 52px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.colours {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.colours button {
+  display: flex;
+  align-items: end;
+  min-height: clamp(48px, 13vh, 84px);
+  padding: 8px 12px;
+  border: 2px solid #ffffff40;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.colours button[aria-checked="true"] {
+  border-color: #fff;
+}
+
+/* --- Cards at the top ---------------------------------------------------- */
+
+.card {
+  position: absolute;
+  top: calc(52px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+  display: grid;
+  gap: 10px;
+  width: min(400px, calc(100% - 32px));
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: #fff;
+  color: #0f141a;
+  box-shadow: 0 8px 30px #0008;
+  animation: card-in 0.3s var(--arrive);
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+
+.card .button {
+  min-height: 44px;
+  padding-inline: 12px;
+  background: #e6e9ee;
+}
+
+.card .button-go {
+  background: #0062cc;
+  color: #fff;
+}
+
+@media (hover: hover) {
+  .card .button:not(:disabled):hover {
+    background: #d3d9e2;
+  }
+
+  .card .button-go:not(:disabled):hover {
+    background: #004ea3;
+  }
+}
+
+/* Leaves an open panel readable. */
+@media (min-width: 800px) {
+  .console[data-view="panel"] .card {
+    right: auto;
+    left: 16px;
+  }
+}
+
+.console .card :focus-visible {
+  outline-color: #0f141a;
+}
+
+.trophy {
+  position: absolute;
+  top: calc(56px + env(safe-area-inset-top));
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100% - 16px);
+  padding: 9px 20px 9px 16px;
+  border: 1px solid #ffffff50;
+  border-right: 0;
+  border-radius: 24px 0 0 24px;
+  background: linear-gradient(90deg, #000000a8, #000000d8);
+  font-size: 32px;
+  animation: trophy 3.6s both;
+}
+
+@keyframes trophy {
+  0%,
+  100% {
+    transform: translateX(105%);
+  }
+
+  10%,
+  90% {
+    transform: none;
+  }
+}
+
+/* --- Boot and logo ------------------------------------------------------- */
+
+.night {
+  position: absolute;
+  inset: 0;
+  height: 220%;
+  background: linear-gradient(#000 0 58%, #000a 72%, transparent);
+  pointer-events: none;
+  animation: dawn 1.5s 1.85s cubic-bezier(0.45, 0, 0.4, 1) both;
+}
+
+@keyframes dawn {
+  to {
+    transform: translateY(-101%);
+  }
+}
+
+.maker {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(14px, 1.7vmax, 26px);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+.maker > span {
+  animation: maker 1.75s 0.1s both;
+}
+
+@keyframes maker {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  22%,
+  80% {
+    opacity: 1;
+  }
+}
+
+.logo {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  overflow: hidden;
+  background: radial-gradient(#fbfcfd, #d9dee4);
+  color: #4a5b70;
+  animation: appear 0.16s both;
+  transition: opacity 0.22s;
+}
+
+.logo[data-leaving] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.logo > svg,
+.logo > p {
+  position: relative;
+  animation: appear 0.3s 0.18s both;
+}
+
+.logo > svg {
+  width: clamp(210px, 44vmin, 440px);
+  height: auto;
+  margin-bottom: clamp(10px, 3vmin, 26px);
+  overflow: visible;
+}
+
+.logo > p {
+  font-size: clamp(17px, 2.6vmin + 6px, 30px);
+  letter-spacing: 0.02em;
+}
+
+.logo > i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) * -0.5);
+  border-radius: 48% 52% 55% 45% / 52% 46% 54% 48%;
+  background: radial-gradient(
+    closest-side,
+    var(--shine) 12%,
+    color-mix(in srgb, var(--shine) 55%, transparent) 55%,
+    transparent
+  );
+  animation: sweep 1.05s var(--later) cubic-bezier(0.3, 0.1, 0.4, 1) both;
+}
+
+@keyframes sweep {
+  from {
+    transform: translate(calc(var(--across) * -1), var(--down)) scale(0.5) rotate(-50deg);
+    opacity: 0;
+  }
+
+  18% {
+    opacity: 0.95;
+  }
+
+  62% {
+    opacity: 0.85;
+  }
+
+  to {
+    transform: translate(var(--across), calc(var(--down) * -1)) scale(1.7) rotate(60deg);
+    opacity: 0;
+  }
+}
+
+/* --- Shapes and comfort --------------------------------------------------- */
+
+@supports (corner-shape: squircle) {
+  .tile,
+  .button,
+  .field,
+  .well,
+  .card,
+  .drop,
+  .colours button {
+    corner-shape: squircle;
+  }
+
+  .tile {
+    border-radius: 48%;
+  }
+
+  .button,
+  .field,
+  .well {
+    border-radius: 20px;
+  }
+
+  .card {
+    border-radius: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console *,
+  .console *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .night,
+  .logo > i {
+    display: none;
+  }
+}
