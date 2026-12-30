@@ -66,6 +66,7 @@ export function Cross(props: Props) {
   const drag = useRef<Drag | null>(null);
   const dragged = useRef(false);
   const wantsFocus = useRef(false);
+  const givingFocus = useRef(false);
   const latest = useRef({ categories, current, indices, layout, active, reach });
 
   const put = useCallback(() => {
@@ -105,7 +106,9 @@ export function Cross(props: Props) {
       `[data-lane="${id}"] > [data-index="${indices[current]}"] > button`,
     );
     if (!active || !button) return;
+    givingFocus.current = true;
     button.focus({ preventScroll: true });
+    givingFocus.current = false;
     // Fails while the item is still hidden, and is tried again after the slide.
     if (document.activeElement === button) wantsFocus.current = false;
   }, []);
@@ -177,6 +180,15 @@ export function Cross(props: Props) {
     move();
   }, [active, move]);
 
+  // Something else can become selected by itself. Enter must not open the item before.
+  const selectedItem = categories[current]?.items[indices[current] ?? 0]?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the selection changes
+  useEffect(() => {
+    if (!root.current?.querySelector('.item > button:focus')) return;
+    wantsFocus.current = true;
+    move();
+  }, [selectedItem, move]);
+
   const go = useCallback(
     (to: { category: number } | { item: number }, focus: boolean) => {
       const { categories, current, indices } = latest.current;
@@ -212,8 +224,9 @@ export function Cross(props: Props) {
       else if (event.key === 'ArrowDown') go({ item: at + 1 }, true);
       else if (event.key === 'Home') go({ item: 0 }, true);
       else if (event.key === 'End') go({ item: Number.MAX_SAFE_INTEGER }, true);
-      else if (event.key === 'Enter' && document.activeElement === document.body) {
-        categories[current]?.items[at]?.onOpen();
+      // The focus follows the selection a moment later, so the focused item can be the one before.
+      else if (event.key === 'Enter' && document.activeElement?.matches('body, .item > button')) {
+        if (!event.repeat) categories[current]?.items[at]?.onOpen();
       } else return;
       event.preventDefault();
     };
@@ -327,7 +340,8 @@ export function Cross(props: Props) {
   }, [go, move, put]);
 
   const wasDragged = useCallback(() => dragged.current, []);
-  const isDragging = useCallback(() => drag.current !== null, []);
+  /** The menu gives the focus to the selected item, but that item may be about to change. */
+  const isOwnFocus = useCallback(() => drag.current !== null || givingFocus.current, []);
   const { x: _x, ...sizes } = layout;
 
   return (
@@ -380,7 +394,7 @@ export function Cross(props: Props) {
                 category={id}
                 onSelect={onSelect}
                 wasDragged={wasDragged}
-                isDragging={isDragging}
+                isOwnFocus={isOwnFocus}
               />
             ))}
           </ul>,
@@ -401,7 +415,7 @@ function place(item: HTMLElement, offset: number, layout: Layout, detailed: bool
   if (!tile || !words) return;
   const [title, line, detail] = words.children as HTMLCollectionOf<HTMLElement>;
   if (!title || !line || !detail) return;
-  const words100 = 0.86 + 0.14 * near;
+  const words100 = 0.92 + 0.08 * near;
   tile.style.opacity = `${0.55 + 0.45 * near}`;
   title.style.opacity = `${words100}`;
   line.style.opacity = `${line.dataset.progress === undefined ? near : words100}`;
@@ -418,11 +432,11 @@ interface RowProps {
   category: CategoryId;
   onSelect: (category: CategoryId, item: string) => void;
   wasDragged: () => boolean;
-  isDragging: () => boolean;
+  isOwnFocus: () => boolean;
 }
 
 const Row = memo(function Row(props: RowProps) {
-  const { item, index, count, selected, category, onSelect, wasDragged, isDragging } = props;
+  const { item, index, count, selected, category, onSelect, wasDragged, isOwnFocus } = props;
   const { id, title, detail, icon, tint, ticked, progress, peerId, onOpen } = item;
   return (
     <li
@@ -441,7 +455,7 @@ const Row = memo(function Row(props: RowProps) {
           onOpen();
         }}
         onFocus={() => {
-          if (!isDragging()) onSelect(category, id);
+          if (!isOwnFocus()) onSelect(category, id);
         }}
       >
         <span

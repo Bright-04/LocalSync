@@ -434,6 +434,7 @@ body {
   align-items: center;
   max-width: 560px;
   padding-bottom: min(44px, 6vh);
+  text-wrap: balance;
 }
 
 @keyframes appear {

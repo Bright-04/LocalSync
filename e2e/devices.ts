@@ -45,7 +45,13 @@ export async function start(page: Page, name: string) {
     if (!localStorage.getItem('localsync-name')) localStorage.setItem('localsync-name', value);
   }, name);
   await page.goto('/');
-  await page.getByTestId('boot').click();
+  const boot = page.getByTestId('boot');
+  await expect(page.locator('#root > *').first()).toBeAttached();
+  // The short boot for reduced motion can end by itself before the click arrives.
+  await expect(async () => {
+    if ((await boot.count()) > 0) await boot.click({ timeout: 500 });
+    await expect(boot).toHaveCount(0, { timeout: 500 });
+  }).toPass();
 }
 
 export async function join(page: Page, name: string, code: string) {
@@ -75,18 +81,23 @@ export async function openCategory(page: Page, name: string) {
     await expect(button).toBeInViewport({ ratio: 0.9, timeout: 300 });
   }).toPass();
   await button.click();
+  // Until the menu has moved, the items of the category before are still on the screen.
+  const lists = page.getByRole('main').getByRole('list');
+  await expect(lists).toHaveCount(1);
+  await expect(lists).toHaveAccessibleName(name);
 }
 
 export async function openItem(page: Page, category: string, title: string) {
   await openCategory(page, category);
-  await page.keyboard.press('Home');
   const button = items(page).filter({ hasText: title }).first().getByRole('button');
   // Items below the edge of the screen come up when the selection moves down.
+  let key = 'Home';
   await expect(async () => {
     try {
       await expect(button).toBeVisible({ timeout: 800 });
     } catch (error) {
-      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press(key);
+      key = 'ArrowDown';
       throw error;
     }
   }).toPass();

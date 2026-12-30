@@ -9,7 +9,8 @@ test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent ?? '');
 
 test('starts by itself, and not again after a reload', async ({ page }) => {
-  await page.goto('/');
+  // A slow computer can finish loading after the boot has ended.
+  await page.goto('/', { waitUntil: 'commit' });
   await expect(page.getByTestId('boot')).toBeVisible();
   await expect(page.getByTestId('boot')).toHaveCount(0, { timeout: 6000 });
   await expect(page.getByText('Show a QR code to scan')).toBeVisible();
@@ -20,7 +21,8 @@ test('starts by itself, and not again after a reload', async ({ page }) => {
 });
 
 test('works with the keyboard alone', async ({ page }) => {
-  await page.goto('/');
+  // A slow computer can finish loading after the boot has ended.
+  await page.goto('/', { waitUntil: 'commit' });
   await expect(page.getByTestId('boot')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('boot')).toHaveCount(0);
@@ -46,6 +48,31 @@ test('works with the keyboard alone', async ({ page }) => {
   await page.reload();
   await openCategory(page, 'Settings');
   await expect(items(page).filter({ hasText: "This device's name" })).toContainText('Sofa');
+});
+
+test('Enter opens the selected item, even before the focus has followed', async ({ page }) => {
+  await start(page, 'Laptop');
+  await openCategory(page, 'Settings');
+  await expect.poll(() => focused(page)).toContain('System Update');
+  await page.evaluate(async () => {
+    for (const key of ['ArrowDown', 'Enter']) {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+      // As between real keys, but sooner than the next frame.
+      await new Promise<void>(queueMicrotask);
+    }
+  });
+  await expect(page.getByRole('dialog', { name: 'Trophies' })).toBeVisible();
+});
+
+test('Enter on a card answers the card', async ({ browser }) => {
+  const { sender, receiver, close } = await twoDevices(browser);
+  await sendFiles(sender, file);
+  await receiver.getByRole('button', { name: 'Accept', exact: true }).press('Enter');
+  await expect(sender.getByText('Delivered and verified')).toBeVisible();
+  await expect(panel(receiver)).toHaveCount(0);
+  await close();
 });
 
 test('Back closes a panel before it leaves the page', async ({ page }) => {
@@ -193,4 +220,16 @@ test('a guest sees only what a link needs', async ({ page }) => {
   await expect(page.getByRole('main').locator('.category')).toHaveText(['Downloads', 'Settings']);
   await page.getByRole('button', { name: 'Back to start' }).click();
   await expect(page.getByText('Show a QR code to scan')).toBeVisible();
+});
+
+test('selects what was sent last, and gives it the focus', async ({ browser }) => {
+  const { sender, receiver, close } = await twoDevices(browser);
+  for (const name of ['first.txt', 'second.txt', 'third.txt']) {
+    await sendFiles(sender, { ...file, name });
+    await expect(sender.locator('[data-lane=activity] [data-selected]')).toContainText(name);
+    await expect.poll(() => focused(sender)).toContain(name);
+    await receiver.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(sender.getByText('Delivered and verified').first()).toBeVisible();
+  }
+  await close();
 });
