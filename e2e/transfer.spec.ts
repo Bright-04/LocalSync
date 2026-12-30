@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { dropConnectionOnce, sendFiles, twoDevices } from './devices.ts';
+import {
+  dropConnectionOnce,
+  openCategory,
+  openItem,
+  panel,
+  sendFiles,
+  twoDevices,
+} from './devices.ts';
 
 const MB = 1024 * 1024;
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -26,7 +33,10 @@ test('sends several files, including an empty one', async ({ browser }) => {
     .poll(() => downloads)
     .toEqual({ 'photo.jpg': sha(photo), 'empty.txt': sha(Buffer.alloc(0)) });
 
-  await receiver.getByRole('button', { name: 'Clear finished' }).click();
+  await openItem(receiver, 'Settings', 'Clear history');
+  await receiver.getByRole('button', { name: 'Clear', exact: true }).click();
+  await openCategory(receiver, 'Activity');
+  await expect(receiver.getByText('Nothing here yet')).toBeVisible();
   await expect(receiver.getByText('photo.jpg and 1 more')).toHaveCount(0);
   expect(problems).toEqual([]);
   await close();
@@ -62,7 +72,9 @@ test('declining and cancelling reach the other device', async ({ browser }) => {
 
   await sendFiles(sender, file('b.txt'));
   await expect(receiver.getByRole('button', { name: 'Decline' })).toBeVisible();
-  await sender.getByRole('button', { name: 'Cancel' }).click();
+  await openItem(sender, 'Activity', 'b.txt');
+  await panel(sender).getByRole('button', { name: 'Cancel' }).click();
+  await openCategory(receiver, 'Activity');
   await expect(receiver.getByText('Cancelled by the other device.')).toBeVisible();
   await close();
 });

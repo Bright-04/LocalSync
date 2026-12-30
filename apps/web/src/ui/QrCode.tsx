@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { useMemo } from 'react';
 
-export function QrCode({ text }: { text: string }) {
+export function QrCode({ text, label }: { text: string; label: string }) {
   const { path, size } = useMemo(() => {
     const qr = qrcode(0, 'M');
     qr.addData(text);
@@ -20,10 +20,10 @@ export function QrCode({ text }: { text: string }) {
   return (
     <svg
       viewBox={`0 0 ${size} ${size}`}
-      className="h-44 w-44 shrink-0 rounded-xl border border-border bg-white"
+      className="mx-auto block size-[min(230px,52vh,100%)] min-w-28 shrink-0 rounded-xl bg-white"
       shapeRendering="crispEdges"
       role="img"
-      aria-label="QR code that joins this room"
+      aria-label={label}
     >
       <path d={path} fill="#000" />
     </svg>

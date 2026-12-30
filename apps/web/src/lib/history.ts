@@ -2,6 +2,8 @@ import { type ItemView, titleOf } from './items.ts';
 
 /** Names and sizes only. The content of a text is never kept. */
 export interface HistoryEntry {
+  /** The transfer it came from. Missing in entries of older versions. */
+  item?: string;
   /** Milliseconds since 1970. */
   at: number;
   direction: 'send' | 'receive';
@@ -12,6 +14,8 @@ export interface HistoryEntry {
   size: number;
   state: 'done' | 'failed' | 'cancelled';
 }
+
+export type SavedEntry = HistoryEntry & { key: IDBValidKey };
 
 const MAX_ENTRIES = 500;
 const SETTING = 'localsync-history';
@@ -31,6 +35,7 @@ export function record(item: ItemView): void {
   if (state === 'cancelled' && files === 0) return;
 
   const entry: HistoryEntry = {
+    item: item.id,
     at: Date.now(),
     direction: item.direction,
     peerName: item.peerName,
@@ -46,13 +51,22 @@ export function record(item: ItemView): void {
       for (const key of keys.result.slice(0, -MAX_ENTRIES)) store.delete(key);
     };
     return keys;
-  }).catch((error) => console.warn('Could not write the history', error));
+  }).then(changed, (error) => console.warn('Could not write the history', error));
 }
 
 /** Newest first. Empty where the browser offers no database. */
-export async function loadHistory(): Promise<HistoryEntry[]> {
+export async function loadHistory(): Promise<SavedEntry[]> {
   try {
-    return (await inStore<HistoryEntry[]>('readonly', (store) => store.getAll())).reverse();
+    const [entries, keys] = await Promise.all([
+      inStore<HistoryEntry[]>('readonly', (store) => store.getAll()),
+      inStore('readonly', (store) => store.getAllKeys()),
+    ]);
+    return entries
+      .flatMap((entry, index) => {
+        const key = keys[index];
+        return key === undefined ? [] : [{ ...entry, key }];
+      })
+      .reverse();
   } catch {
     return [];
   }
@@ -60,6 +74,24 @@ export async function loadHistory(): Promise<HistoryEntry[]> {
 
 export async function clearHistory(): Promise<void> {
   await inStore('readwrite', (store) => store.clear());
+  changed();
+}
+
+export async function forgetEntry(key: IDBValidKey): Promise<void> {
+  await inStore('readwrite', (store) => store.delete(key));
+  changed();
+}
+
+const listeners = new Set<() => void>();
+
+const changed = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Calls the listener after every change by this page. */
+export function watchHistory(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 let opening: Promise<IDBDatabase> | null = null;

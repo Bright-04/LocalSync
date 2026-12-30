@@ -18,10 +18,7 @@ No app to install, no account to create, nothing uploaded.
 ![WebRTC](https://img.shields.io/badge/WebRTC-333333?logo=webrtc&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-f38020?logo=cloudflare&logoColor=white)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" width="860" alt="A laptop sending a folder of 24 photos to a phone, with progress shown on both screens">
-</picture>
+<img src="docs/images/hero.png" width="860" alt="A laptop sending a folder of 24 photos to a phone, with progress shown on both screens">
 
 </div>
 
@@ -32,10 +29,7 @@ Moving a file between a phone and a laptop usually means a cable, a chat message
 A small Cloudflare service introduces the devices and then steps aside. It never sees a file name, a size or a single byte of content.
 
 <div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif">
-  <img src="docs/images/demo-light.gif" width="860" alt="Animated demo: a laptop creates a room, a phone joins by QR code, accepts a folder and receives it">
-</picture>
+<img src="docs/images/demo.gif" width="860" alt="Animated demo: a laptop creates a room, a phone joins by QR code, accepts a folder and receives it">
 </div>
 
 ## Features
@@ -55,22 +49,24 @@ A small Cloudflare service introduces the devices and then steps aside. It never
 
 ## Interface
 
-One design for phone and desktop, in light and dark.
+The whole app is one screen that never scrolls: a console menu, in a loving parody of the living-room classics. Categories run across, their items run down, and everything else opens beside them. It powers on by itself, makes its own small sounds, and awards the occasional trophy.
 
 <table>
   <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png"><img src="docs/images/home-light.png" width="200" alt="Start page with a saved device"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/verify-dark.png"><img src="docs/images/verify-light.png" width="200" alt="Six-digit number for comparing two devices"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/incoming-dark.png"><img src="docs/images/incoming-light.png" width="200" alt="Incoming folder waiting for an answer"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/link-dark.png"><img src="docs/images/link-light.png" width="200" alt="Share link shown as a QR code"></picture></td>
+    <td><img src="docs/images/menu.png" width="200" alt="Console menu on a phone with a connected laptop selected"></td>
+    <td><img src="docs/images/verify.png" width="200" alt="Six-digit number for comparing two devices"></td>
+    <td><img src="docs/images/incoming.png" width="200" alt="Card with an incoming folder over the menu"></td>
+    <td><img src="docs/images/link.png" width="200" alt="Share link shown as a QR code"></td>
   </tr>
   <tr>
-    <td align="center"><b>Start</b><br>Known devices, one tap away</td>
+    <td align="center"><b>Menu</b><br>Touch, mouse, wheel or arrow keys</td>
     <td align="center"><b>Verify</b><br>Same number, same connection</td>
     <td align="center"><b>Receive</b><br>Nothing arrives uninvited</td>
     <td align="center"><b>Share</b><br>A link that ends with the page</td>
   </tr>
 </table>
+
+It fits everything from a small phone to a wide screen. The background follows the month or one of six colours, turns darker with the system's dark mode, and stands still for people who prefer reduced motion.
 
 ## How it works
 
@@ -130,7 +126,7 @@ LocalSync needs internet access to introduce devices, and a network that allows 
 - [x] Folders, text and code
 - [x] Verified devices and private rooms
 - [x] Share links and history
-- [x] New interface in light and dark
+- [x] One-screen console menu
 - [ ] Installable app with Android share menu support
 - [ ] More languages
 - [ ] Verified support for Safari and mobile browsers
@@ -149,7 +145,7 @@ npm run dev:web      # interface, http://localhost:5173
 |---|---|
 | `npm run lint` | Style and static checks |
 | `npm run typecheck` | Type checks |
-| `npm test` | Protocol tests |
+| `npm test` | Unit tests |
 | `npm run test:e2e` | Browser tests in Chromium and Firefox |
 | `npm run build` | Production build |
 
@@ -163,4 +159,4 @@ docs/                architecture, decisions and images
 
 ## License
 
-Released under the [MIT License](LICENSE). Includes [Open Sans](https://github.com/googlefonts/opensans) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).
+Released under the [MIT License](LICENSE). Includes [M PLUS 1p](https://fonts.google.com/specimen/M+PLUS+1p) (OFL-1.1) and [Lucide](https://lucide.dev) icons (ISC).

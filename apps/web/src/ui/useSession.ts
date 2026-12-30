@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { loadName } from '../lib/device.ts';
-import { sharePhotos } from '../lib/photos.ts';
 import { Session, type ShareRole, type Snapshot } from '../lib/session.ts';
-import type { ItemActions } from './ItemList.tsx';
 
 const EMPTY: Snapshot = { me: '', room: 'connecting', peers: [], items: [] };
 const noSubscription = () => () => {};
@@ -14,33 +12,24 @@ export interface Joining {
   role?: ShareRole;
 }
 
-/** Stays in the room for as long as the component is on the page. */
-export function useSession(joining: Joining) {
-  const [session, setSession] = useState<Session | null>(null);
+/** Stays in the room until `joining` changes. Null means that nothing is connected. */
+export function useSession(joining: Joining | null) {
+  const [joined, setJoined] = useState<{ joining: Joining; session: Session } | null>(null);
   useEffect(() => {
+    if (!joining) return;
     const { code, pin, role } = joining;
-    const next = new Session(code, loadName(), pin ?? null, role ?? null);
-    setSession(next);
-    return () => next.leave();
+    const session = new Session(code, loadName(), pin ?? null, role ?? null);
+    setJoined({ joining, session });
+    return () => session.leave();
   }, [joining]);
 
+  // Until the effect has run, this is still the session of the room before.
+  const session = joined && joined.joining === joining ? joined.session : null;
   const snapshot = useSyncExternalStore(
     session?.subscribe ?? noSubscription,
     session?.getSnapshot ?? (() => EMPTY),
   );
-  const actions = useMemo<ItemActions | null>(
-    () =>
-      session && {
-        answer: (id, chosen) => session.answer(id, chosen),
-        cancel: (id) => session.cancel(id),
-        remove: (id) => session.remove(id),
-        saveFile: (id, index) => session.saveFile(id, index),
-        saveZip: (id) => session.saveZip(id),
-        sharePhotos: async (id) => sharePhotos(await session.photos(id)),
-      },
-    [session],
-  );
-  return { ...snapshot, session, actions };
+  return { ...snapshot, session };
 }
 
 /** The browser asks before it closes or reloads the page. */

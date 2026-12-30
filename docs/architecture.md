@@ -131,3 +131,22 @@ deletes folders whose tab is gone.
 Finished transfers are listed in a database of their own, at most 500, with name,
 size, device and time. The content of a text is never stored. The database is
 apart from the one with the device keys, so changing one never blocks the other.
+
+## Menu
+
+The whole interface is one screen that never scrolls. Only lists and texts inside
+an open panel do. `Console` turns the session into categories and items, and owns
+the selection, the open panel and the cards for incoming files. `Cross` draws and
+moves the menu, and knows nothing about devices or files.
+
+- The part of the address after `#` decides what is connected: nothing, a room, a
+  share link as its host, or one as its guest.
+- React decides what is on the screen. Positions change on every frame, so `Cross`
+  writes those to the elements directly. `layout.ts` holds the arithmetic, apart
+  from the page, so tests can check it at any screen size.
+- An open panel is one step in the browser history, so Back closes it first.
+- Incoming files show as a card over anything else, including the boot. A card
+  never takes the focus.
+- The waves come to rest while files move. Drawing them costs processor time that
+  the transfer needs.
+- With reduced motion, everything appears in its place without moving.

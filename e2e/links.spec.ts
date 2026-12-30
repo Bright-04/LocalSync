@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
+import { openCategory, openItem, sendFiles, start } from './devices.ts';
 
 const photo = randomBytes(2 * 1024 * 1024 + 7);
 const accept = (page: Page) => page.getByRole('button', { name: 'Accept', exact: true });
@@ -20,9 +21,8 @@ async function share(browser: Browser, { ask = false } = {}) {
   const context = await browser.newContext();
   const host = await context.newPage();
   await host.addInitScript(keepCopied);
-  await host.goto('/');
-  await host.getByLabel("This device's name").fill('Laptop');
-  await host.getByRole('link', { name: 'Share files by link' }).click();
+  await start(host, 'Laptop');
+  await openItem(host, 'Share link', 'Create a link');
   await host
     .getByLabel('More files')
     .setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo });
@@ -54,9 +54,11 @@ test('gives files and text to everyone with the link', async ({ browser }) => {
   const { host, url, context } = await share(browser);
   const guests = await Promise.all([open(browser, url), open(browser, url)]);
   for (const { guest } of guests) {
-    await expect(guest.getByText('hello from the link')).toBeVisible({ timeout: 20_000 });
     await expectPhoto(guest);
+    await expect(guest.getByTestId('card')).toContainText('hello from the link');
   }
+  await host.keyboard.press('Escape');
+  await openCategory(host, 'Activity');
   await expect(host.getByText('Delivered and verified')).toHaveCount(2);
 
   // After a reload the guest can download again, and the host sends once.
@@ -81,13 +83,13 @@ test('gives nothing without the secret in the link', async ({ browser }) => {
   await expect(stranger.guest.getByText('Connected directly').first()).toBeVisible({
     timeout: 20_000,
   });
-  await stranger.guest
-    .getByLabel('Files for Laptop')
-    .setInputFiles({ name: 'evil.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
-  await stranger.guest.getByRole('button', { name: 'Send', exact: true }).click();
+  const evil = { name: 'evil.txt', mimeType: 'text/plain', buffer: Buffer.from('x') };
+  await sendFiles(stranger.guest, evil, 'Laptop');
   await expect(stranger.guest.getByText('Declined')).toBeVisible();
 
-  await expect(host.getByText('No downloads yet.')).toBeVisible();
+  await host.keyboard.press('Escape');
+  await openCategory(host, 'Activity');
+  await expect(host.getByText('Nothing here yet')).toBeVisible();
   for (const { guest } of [wrong, stranger]) {
     await expect(guest.getByText('hello from the link')).toHaveCount(0);
     await expect(accept(guest)).toHaveCount(0);
